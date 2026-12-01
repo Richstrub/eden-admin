@@ -2448,6 +2448,7 @@
       .concat(I.vendCol ? rows.concat([lbl('Notes', f.notes)]) : [h('p', { cls: 'sc-sub', text: 'Run supabase/inventory-vendors.sql in Supabase once to keep contact details here.' })], [msg]);
     var foot = [name ? h('button', { type: 'button', cls: 'ed-btn small danger', text: 'Remove vendor', on: { click: removeV } }) : null, h('span', { cls: 'sc-sp' }),
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Cancel', on: { click: function () { m.close(); } } }), h('button', { type: 'button', cls: 'ed-btn', text: 'Save', on: { click: save } })];
+    if (!name && !I.vendCol) kids.splice(1, 0, h('p', { cls: 'sc-msg', text: 'Run supabase/inventory-vendors.sql in Supabase once to add a vendor here. Until then, a vendor appears on this list as soon as it’s set on an item, a price or a scanned invoice.' }));
     var m = modal(name ? 'Vendor · ' + name : 'Add a vendor', kids, foot);
     function removeV() {
       if (!confirm('Remove “' + name + '”? It comes off ' + st.items + ' item' + (st.items === 1 ? '' : 's') + ' (they’ll have no vendor) and its contact details are deleted. Scanned invoices keep the name.')) return;
@@ -2457,6 +2458,7 @@
     }
     function save() {
       var nn = nameIn.value.trim().replace(/\s+/g, ' '); if (!nn) { msg.textContent = 'Give the vendor a name.'; return; }
+      if (!name && !I.vendCol) { msg.textContent = 'A vendor with no items yet can only be kept once supabase/inventory-vendors.sql is run in Supabase. Until then, set the vendor on an item (its Vendor box) and it shows here.'; return; }
       var clash = vendorList().filter(function (v) { return v !== name && normS(v) === normS(nn); })[0];
       if (clash && !confirm('“' + clash + '” is already a vendor. Combine “' + (name || nn) + '” into it?')) return;
       if (clash) nn = clash;
