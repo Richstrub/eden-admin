@@ -2927,21 +2927,20 @@
       var row = rows.filter(function (r) { return r.id === sel.value; })[0]; if (!row) return;
       var counted = row.counts, d = row.count_date;
       var wines = I.items.filter(function (it) { return it.category === 'bev' && subOf(it) === 'wine'; });
-      var kept = [], gone = [];
-      wines.forEach(function (it) {
-        if (counted[it.id] != null && counted[it.id] !== '') return;
-        if (it.replaces || (it.created_at && String(it.created_at).slice(0, 10) > d)) kept.push(it); else gone.push(it);
-      });
+      // every wine without a count in that inventory is listed; all are ticked except a new vintage still waiting to take over
+      var gone = wines.filter(function (it) { return !(counted[it.id] != null && counted[it.id] !== ''); }), kept = gone.filter(function (it) { return it.replaces; });
       gone.sort(function (a, b) { return showName(a).localeCompare(showName(b), undefined, { sensitivity: 'base' }); });
       var have = {}; I.items.forEach(function (it) { have[it.id] = 1; });
       var orphans = Object.keys(counted).filter(function (id) { return !have[id] && counted[id] != null && counted[id] !== ''; });
       info.textContent = 'Checking against the ' + dayLabel(d) + ' beverage inventory: ' + wines.length + ' wines in the inventory now. ' +
-        (gone.length ? gone.length + (gone.length === 1 ? ' had no count and is' : ' had no count and are') + ' ticked to delete.' : 'Every wine had a count.') + (kept.length ? ' ' + kept.length + (kept.length === 1 ? ' is new and is' : ' are new and are') + ' left alone (a new vintage waiting, or added after the count).' : '') +
+        (gone.length ? gone.length + (gone.length === 1 ? ' wine has' : ' wines have') + ' no count in it' + (kept.length ? '; ' + (gone.length - kept.length) + ' are ticked to delete, and ' + kept.length + (kept.length === 1 ? ' new vintage waiting to take over is' : ' new vintages waiting to take over are') + ' unticked' : ', all ticked to delete') + '.' : 'Every wine had a count.') +
         (orphans.length ? ' ' + orphans.length + ' counted item' + (orphans.length === 1 ? ' was' : 's were') + ' deleted since, and can be put back.' : ' Nothing counted in it has been deleted.');
       delBox.innerHTML = '';
       gone.forEach(function (it) {
-        var cb = h('input', { type: 'checkbox', 'data-id': it.id }); cb.checked = true; cb.addEventListener('change', btn);
-        delBox.appendChild(h('label', { cls: 'iv-cleanrow' }, [cb, h('span', null, [h('b', { text: showName(it) }), h('small', { text: [it.section, it.vendor, hasCost(it) ? money(+it.cost) : ''].filter(Boolean).join(' · ') })])]));
+        var waiting = !!it.replaces, added = it.created_at && String(it.created_at).slice(0, 10) > d ? String(it.created_at).slice(0, 10) : '';
+        var cb = h('input', { type: 'checkbox', 'data-id': it.id }); cb.checked = !waiting; cb.addEventListener('change', btn);
+        delBox.appendChild(h('label', { cls: 'iv-cleanrow' }, [cb, h('span', null, [h('b', { text: showName(it) }), h('small', { text: [it.section, it.vendor, hasCost(it) ? money(+it.cost) : '',
+          waiting ? 'new vintage waiting to take over' : '', added ? 'added ' + shortDay(added) + ', after the count' : ''].filter(Boolean).join(' · ') })])]));
       });
       delBox.hidden = !gone.length;
       resBox.innerHTML = '';
@@ -2987,7 +2986,8 @@
       }, function (e) { go.disabled = false; msg.textContent = isPerm(e) ? 'Your role can’t change the inventory.' : 'Couldn’t save: ' + ((e && e.message) || 'check your connection') + '.'; });
     });
     sel.addEventListener('change', paint);
-    var m = modal('Check wines against the last inventory', [lbl('Inventory', sel), info,
+    var m = modal('Check wines against the last inventory', [lbl('Check against the inventory of', sel), info,
+      h('div', { cls: 'iv-vendtools' }, [h('button', { type: 'button', cls: 'ed-btn small', text: 'Tick all', on: { click: function () { [].forEach.call(delBox.querySelectorAll('input'), function (x) { x.checked = true; }); btn(); } } }), h('button', { type: 'button', cls: 'ed-btn small', text: 'Untick all', on: { click: function () { [].forEach.call(delBox.querySelectorAll('input'), function (x) { x.checked = false; }); btn(); } } })]),
       h('h3', { cls: 'iv-vendgh', text: 'No count: delete' }), delBox,
       h('h3', { cls: 'iv-vendgh', text: 'Counted, then deleted: put back' }), resBox, msg],
       [h('span', { cls: 'sc-sp' }), h('button', { type: 'button', cls: 'ed-btn small', text: 'Cancel', on: { click: function () { m.close(); } } }), go]);
