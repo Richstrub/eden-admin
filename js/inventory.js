@@ -333,6 +333,7 @@
         h('label', { cls: 'sc-f iv-date' }, [h('span', { text: 'Count date' }), date]),
         window.EdenInvoiceScan ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Scan invoice', title: 'Put an invoice’s prices into the inventory', on: { click: scanInvoice } }) : null,
         h('button', { type: 'button', cls: 'ed-btn small', text: 'Order list', on: { click: orderList } }),
+        I.cat === 'bev' && I.ctx && /owner|manager/.test(I.ctx.role || '') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Remove uncounted wines', title: 'Delete wines that have no count in a month you pick', on: { click: cleanupWines } }) : null,
         h('button', { type: 'button', cls: 'ed-btn small', text: 'Print count sheet', title: 'A blank sheet to count on', on: { click: countSheet } }),
         h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Print this page', on: { click: function () { window.print(); } } })
       ])
@@ -2679,6 +2680,47 @@
     var tog = h('button', { type: 'button', cls: 'iv-chev', 'aria-expanded': open ? 'true' : 'false', 'aria-label': open ? 'Hide pricing detail' : 'Show pricing detail', title: open ? 'Hide the detail' : 'Show the detail' });
     function flip() { I.cpOpen = body.hidden; body.hidden = !body.hidden; tog.setAttribute('aria-expanded', body.hidden ? 'false' : 'true'); tog.setAttribute('aria-label', body.hidden ? 'Show pricing detail' : 'Hide pricing detail'); tog.title = body.hidden ? 'Show the detail' : 'Hide the detail'; }
     return h('div', { cls: 'is-bar iv-pricing iv-cpricing' }, [h('div', { cls: 'is-bar-h iv-fold', on: { click: function (e) { if (e.target.closest('a,input,select')) return; flip(); } } }, [h('div', null, [h('b', { text: 'Pricing · ' + catOf(cid).label + (cid === 'bev' && I.sub && I.sub !== 'all' ? ' · ' + SUBN_UI[I.sub] : '') }), h('span', { text: pctOf(withCost, items.length) + '% have a cost · ' + changes.length + ' price change' + (changes.length === 1 ? '' : 's') + ' in 90 days · ' + stale.length + ' not updated in 90+ days' })]), tog]), body]);
+  }
+  /* Beverages: take wines off the inventory that weren't counted in a given month (list shown first, all ticked; untick to keep).
+     "Counted" means the wine has a number (0 included) in any beverage count dated in that month. */
+  function cleanupWines() {
+    flush();
+    var mon = h('input', { type: 'month', value: '2026-11', 'aria-label': 'Month' }), info = h('p', { cls: 'sc-sub' }), list = h('div', { cls: 'iv-cleanlist' });
+    var go = h('button', { type: 'button', cls: 'ed-btn danger', text: 'Delete' });
+    var wines = I.items.filter(function (it) { return it.category === 'bev' && subOf(it) === 'wine'; });
+    function paint() {
+      list.innerHTML = ''; var m0 = mon.value;
+      var rows = I.counts.filter(function (c) { return c.category === 'bev' && String(c.count_date).slice(0, 7) === m0 && c.counts && Object.keys(c.counts).length; });
+      if (!rows.length) { info.textContent = 'There’s no beverage count in that month, so every wine would look uncounted. Pick a month with a beverage count.'; go.disabled = true; go.textContent = 'Delete'; return; }
+      var counted = {}; rows.forEach(function (r) { Object.keys(r.counts).forEach(function (k) { if (r.counts[k] != null && r.counts[k] !== '') counted[k] = 1; }); });
+      var gone = wines.filter(function (it) { return !counted[it.id]; }).sort(function (a, b) { return String(a.section).localeCompare(b.section) || String(a.name).localeCompare(b.name); });
+      info.textContent = wines.length + ' wines in the inventory; ' + (wines.length - gone.length) + ' were counted in ' + rows.map(function (r) { return dayLabel(r.count_date); }).join(' and ') + '. ' +
+        (gone.length ? 'These ' + gone.length + ' weren’t. Untick any you want to keep.' : 'Every wine was counted, so there’s nothing to delete.');
+      gone.forEach(function (it) {
+        var cb = h('input', { type: 'checkbox', 'data-id': it.id }); cb.checked = true; cb.addEventListener('change', count);
+        list.appendChild(h('label', { cls: 'iv-cleanrow' }, [cb, h('span', null, [h('b', { text: showName(it) }), h('small', { text: [it.section, it.vendor].filter(Boolean).join(' · ') })])]));
+      });
+      count();
+    }
+    function picked() { return [].slice.call(list.querySelectorAll('input:checked')).map(function (x) { return x.getAttribute('data-id'); }); }
+    function count() { var n = picked().length; go.disabled = !n; go.textContent = n ? 'Delete ' + n + ' wine' + (n === 1 ? '' : 's') : 'Delete'; }
+    go.addEventListener('click', function () {
+      var ids = picked(); if (!ids.length) return;
+      if (!confirm('Delete ' + ids.length + ' wine' + (ids.length === 1 ? '' : 's') + ' from the beverage inventory? This can’t be undone. Their past counts are kept but won’t show.')) return;
+      go.disabled = true; go.textContent = 'Deleting…';
+      var chunks = []; for (var i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+      Promise.all(chunks.map(function (c) { return sb().from('inventory_items').delete().in('id', c); })).then(function (res) {
+        var err = res.filter(function (r) { return r.error; })[0];
+        if (err) { go.disabled = false; count(); info.textContent = isPerm(err.error) ? 'Your role can’t change the inventory.' : 'Couldn’t delete them: ' + err.error.message; return; }
+        var del = {}; ids.forEach(function (x) { del[x] = 1; });
+        I.items = I.items.filter(function (x) { return !del[x.id]; });
+        m.close(); render(); status('Deleted ' + ids.length + ' wine' + (ids.length === 1 ? '' : 's') + ' that weren’t counted.', 'ok');
+      }, function () { go.disabled = false; count(); info.textContent = 'Couldn’t delete them. Check your connection and try again.'; });
+    });
+    mon.addEventListener('change', paint);
+    var m = modal('Remove wines that weren’t counted', [lbl('Not counted in', mon), info, list],
+      [h('span', { cls: 'sc-sp' }), h('button', { type: 'button', cls: 'ed-btn small', text: 'Cancel', on: { click: function () { m.close(); } } }), go]);
+    paint();
   }
   function removeItem(it) {
     if (!confirm('Remove “' + showName(it) + '” from the ' + catOf(it.category).label.toLowerCase() + ' inventory? Past counts for it are kept but won’t show.')) return;

@@ -3875,3 +3875,9 @@ body.rp-open{overflow:hidden}
 .iv-pastlink{font:inherit;font-size:.86rem;background:none;border:0;padding:0;color:#b0703f;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .iv-pastcard .iv-dim{color:#aaa}
 .iv-pastcard>.ed-btn{margin-top:8px}
+.iv-cleanlist{max-height:46vh;overflow:auto;border:1px solid #e3dccf;border-radius:8px;margin-top:8px}
+.iv-cleanrow{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-top:1px solid #eee6da;cursor:pointer}
+.iv-cleanrow:first-child{border-top:0}
+.iv-cleanrow input{margin-top:3px}
+.iv-cleanrow b{display:block;font-weight:500}
+.iv-cleanrow small{display:block;color:#7a6f62;font-size:.8rem}
