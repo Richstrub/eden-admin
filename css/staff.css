@@ -3884,3 +3884,5 @@ body.rp-open{overflow:hidden}
 /* inventory: new vintages waiting, folded behind the round arrow like the other cards */
 .iv-vfold>.iv-vrows{margin-top:8px}
 .iv-vintcard.alert .iv-vfold{margin-top:12px;padding-top:10px;border-top:1px solid rgba(0,0,0,.08)}
+/* inventory: the folded tools card */
+.iv-toolbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}

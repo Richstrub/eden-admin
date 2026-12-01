@@ -333,9 +333,6 @@
         h('label', { cls: 'sc-f iv-date' }, [h('span', { text: 'Count date' }), date]),
         window.EdenInvoiceScan ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Scan invoice', title: 'Put an invoice’s prices into the inventory', on: { click: scanInvoice } }) : null,
         h('button', { type: 'button', cls: 'ed-btn small', text: 'Order list', on: { click: orderList } }),
-        I.cat === 'bev' && I.ctx && /owner|manager/.test(I.ctx.role || '') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Remove uncounted wines', title: 'Delete wines that have no count in a month you pick', on: { click: cleanupWines } }) : null,
-        h('button', { type: 'button', cls: 'ed-btn small', text: 'Print count sheet', title: 'A blank sheet to count on', on: { click: countSheet } }),
-        h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Print this page', on: { click: function () { window.print(); } } })
       ])
     ]));
     if (I.cat === 'bev') {
@@ -347,11 +344,11 @@
       })));
     }
 
+    wrap.appendChild(toolsCard());
     wrap.appendChild(catPricing());
     wrap.appendChild(h('h2', { cls: 'iv-h2', text: 'Items & counts' }));
     var curRow = countRow(), ncount = curRow ? Object.keys(curRow.counts || {}).length : 0;
     wrap.appendChild(h('div', { cls: 'iv-startbar' }, [
-      h('button', { type: 'button', cls: 'ed-btn', text: 'Start a new inventory', on: { click: startCount } }),
       h('span', { cls: curRow && I.finCol && !curRow.finished_at && ncount ? 'iv-open' : '', text: curRow && I.finCol && curRow.finished_at ? 'Saved inventory of ' + dayLabel(I.date) + ' · ' + ncount + ' counted · changes still save to it' : (I.finCol && ncount ? 'Inventory in progress · started ' + dayLabel(I.date) + ' · ' + ncount + ' counted so far · not saved until you press Save inventory' : 'Counting ' + cat.label.toLowerCase() + ' for ' + dayLabel(I.date) + (ncount ? ' · ' + ncount + ' counted so far' : ' · nothing counted yet')) })
     ]));
     var past = savedRows(I.cat);
@@ -2637,6 +2634,24 @@
   }
 
   // a category's own pricing detail
+  // the count page's tools, folded behind the round arrow (closed until opened)
+  function toolsCard() {
+    var body = h('div', { cls: 'iv-toolbtns' }, [
+      h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Start a new inventory', on: { click: startCount } }),
+      I.cat === 'bev' && I.ctx && /owner|manager/.test(I.ctx.role || '') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Remove uncounted wines', title: 'Delete wines that have no count in a month you pick', on: { click: cleanupWines } }) : null,
+      h('button', { type: 'button', cls: 'ed-btn small', text: 'Edit pricing', title: 'Open the pricing detail for ' + catOf(I.cat).label.toLowerCase(), on: { click: function () {
+        var cp = I.el.querySelector('.iv-cpricing'); if (!cp) return;
+        var chev = cp.querySelector('.iv-chev'); if (chev && chev.getAttribute('aria-expanded') !== 'true') chev.click();
+        cp.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      } } }),
+      h('button', { type: 'button', cls: 'ed-btn small', text: 'Print count sheet', title: 'A blank sheet to count on', on: { click: countSheet } }),
+      h('button', { type: 'button', cls: 'ed-btn small', text: 'Print the inventory', title: 'Print this inventory page', on: { click: function () { window.print(); } } })
+    ]);
+    body.hidden = !I.toolsOpen;
+    var tog = h('button', { type: 'button', cls: 'iv-chev', 'aria-expanded': I.toolsOpen ? 'true' : 'false', 'aria-label': 'Show or hide the inventory tools' });
+    function flip() { I.toolsOpen = body.hidden; body.hidden = !body.hidden; tog.setAttribute('aria-expanded', body.hidden ? 'false' : 'true'); }
+    return h('div', { cls: 'is-bar iv-toolscard' }, [h('div', { cls: 'is-bar-h iv-fold', on: { click: function (e) { if (e.target.closest('.iv-toolbtns')) return; flip(); } } }, [h('div', null, [h('b', { text: 'Inventory tools' }), h('span', { text: 'Start a new inventory, ' + (I.cat === 'bev' ? 'remove uncounted wines, ' : '') + 'pricing and printing' })]), tog]), body]);
+  }
   function catPricing() {
     var cid = I.cat, items = I.items.filter(function (it) { return it.category === cid && it.active !== false && (cid !== 'bev' || !I.sub || I.sub === 'all' || subOf(it) === I.sub); });
     var d90 = iso(new Date(Date.now() - 90 * 864e5)), withCost = items.filter(hasCost).length, fresh = 0, stale = [], changes = [];
