@@ -1957,6 +1957,69 @@
     w.document.open(); w.document.write(html); w.document.close();
     w.dl = function () { var a = w.document.createElement('a'); a.href = URL.createObjectURL(new Blob([csvText], { type: 'text/csv' })); a.download = 'Eden inventory ' + day + '.csv'; w.document.body.appendChild(a); a.click(); a.remove(); };
   }
+  /* print a saved inventory exactly as it was counted: every item in the category with its count, the ones with no count marked,
+     and counts whose item has since been deleted */
+  function printSavedDialog(cid) {
+    flush();
+    var catSel = h('select', { 'aria-label': 'Inventory' }, CATS.map(function (c) { return h('option', { value: c.id, text: c.label }); })); catSel.value = cid || 'bev';
+    var dateSel = h('select', { 'aria-label': 'Date' }), show = h('select', { 'aria-label': 'Show' }), kind = h('select', { 'aria-label': 'Kind' });
+    [['all', 'Every item, counted or not'], ['missing', 'Only items with no count'], ['counted', 'Only items that were counted']].forEach(function (x) { show.appendChild(h('option', { value: x[0], text: x[1] })); });
+    [['all', 'All beverages'], ['wine', 'Wine'], ['beer', 'Beer'], ['liquor', 'Liquor'], ['na', 'N/A']].forEach(function (x) { kind.appendChild(h('option', { value: x[0], text: x[1] })); });
+    var kindL = lbl('Beverages', kind), msg = h('p', { cls: 'sc-msg', role: 'status' });
+    function dates() {
+      dateSel.innerHTML = '';
+      var rows = I.counts.filter(function (c) { return c.category === catSel.value && c.counts && Object.keys(c.counts).length; }).sort(function (a, b) { return a.count_date < b.count_date ? 1 : -1; });
+      rows.forEach(function (r) { dateSel.appendChild(h('option', { value: r.id, text: dayLabel(r.count_date) + ' · ' + Object.keys(r.counts).length + ' counted' + (isDone(r) ? '' : ' (not saved yet)') })); });
+      var done = rows.filter(isDone)[0]; if (done) dateSel.value = done.id;
+      kindL.hidden = catSel.value !== 'bev';
+    }
+    catSel.addEventListener('change', dates); dates();
+    if (I.cat === 'bev' && I.sub && I.sub !== 'all') kind.value = I.sub;
+    var m = modal('Print a saved inventory', [h('p', { cls: 'sc-sub', text: 'Every item with the count it got in that inventory. Items with no count print as NOT COUNTED, and anything counted that has since been deleted is listed at the end.' }),
+      h('div', { cls: 'sc-row2' }, [lbl('Inventory', catSel), lbl('Date', dateSel)]), h('div', { cls: 'sc-row2' }, [lbl('Show', show), kindL]), msg],
+      [h('span', { cls: 'sc-sp' }), h('button', { type: 'button', cls: 'ed-btn small', text: 'Cancel', on: { click: function () { m.close(); } } }),
+        h('button', { type: 'button', cls: 'ed-btn', text: 'Print', on: { click: function () {
+          var row = I.counts.filter(function (r) { return r.id === dateSel.value; })[0]; if (!row) { msg.textContent = 'There’s no saved inventory to print.'; return; }
+          if (printSaved(row, show.value, catSel.value === 'bev' ? kind.value : 'all') === false) { msg.textContent = 'Allow pop-ups for the staff site to print.'; return; }
+          m.close();
+        } } })]);
+  }
+  function printSaved(row, show, kind) {
+    var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    var cid = row.category, c = catOf(cid), order = SECTIONS[cid] || [], counts = row.counts || {};
+    var SUBO = ['beer', 'wine', 'liquor', 'na'], SUBN = { beer: 'Beer', wine: 'Wine', liquor: 'Liquor', na: 'N/A' };
+    var has = function (it) { return counts[it.id] != null && counts[it.id] !== ''; };
+    var all = I.items.filter(function (it) { return it.category === cid && (kind === 'all' || subOf(it) === kind); });
+    var items = all.filter(function (it) { return show === 'all' || (show === 'missing' ? !has(it) : has(it)); }).sort(function (a, b) {
+      var sa = cid === 'bev' ? SUBO.indexOf(subOf(a)) : 0, sb = cid === 'bev' ? SUBO.indexOf(subOf(b)) : 0;
+      var ia = order.indexOf(a.section), ib = order.indexOf(b.section); if (ia < 0) ia = 999; if (ib < 0) ib = 999;
+      return sa - sb || ia - ib || String(a.section).localeCompare(b.section) || showName(a).localeCompare(showName(b), undefined, { sensitivity: 'base', numeric: true });
+    });
+    var nCounted = all.filter(has).length, nMissing = all.length - nCounted, value = 0;
+    var have = {}; I.items.forEach(function (it) { have[it.id] = 1; });
+    var orphans = Object.keys(counts).filter(function (id) { return !have[id] && counts[id] != null && counts[id] !== ''; });
+    var body = '', curSec = null, curSub = null;
+    items.forEach(function (it) {
+      var sub = cid === 'bev' ? subOf(it) : '';
+      if (cid === 'bev' && sub !== curSub) { curSub = sub; curSec = null; body += '<tr class="sub"><td colspan="7">' + esc(SUBN[sub] || sub) + '</td></tr>'; }
+      if ((it.section || '') !== curSec) { curSec = it.section || ''; body += '<tr class="sec"><td colspan="7">' + esc(curSec || 'No section') + '</td></tr>'; }
+      var n = has(it) ? +counts[it.id] : null, v = n != null && hasCost(it) ? n * +it.cost : null; if (v) value += v;
+      body += '<tr' + (n == null ? ' class="miss"' : '') + '><td>' + esc(showName(it)) + (it.active === false ? ' <i>(off)</i>' : '') + (it.replaces ? ' <i>(new vintage)</i>' : '') + '</td><td>' + esc(it.vendor || '') + '</td><td class="r">' + (n == null ? '<b>NOT COUNTED</b>' : esc(qty(n))) + '</td><td>' + esc(it.unit || '') + '</td><td class="r">' + (hasCost(it) ? money(+it.cost) : '') + '</td><td class="r">' + (v != null ? money(v) : '') + '</td><td class="r">' + (it.created_at ? esc(String(it.created_at).slice(0, 10)) : '') + '</td></tr>';
+    });
+    if (!items.length) body = '<tr><td colspan="7" class="none">Nothing to show.</td></tr>';
+    var orph = orphans.length ? '<h2>Counted, but the item has since been deleted (' + orphans.length + ')</h2><p class="note">These counts are still saved in this inventory, but their items are gone. Use Check wines against the last inventory to put them back.</p><table><thead><tr><th>Item id</th><th class="r">Count</th></tr></thead><tbody>' +
+      orphans.map(function (id) { return '<tr><td class="id">' + esc(id) + '</td><td class="r">' + esc(qty(+counts[id])) + '</td></tr>'; }).join('') + '</tbody></table>' : '';
+    var title = c.label + (kind !== 'all' ? ' · ' + SUBN[kind] : '') + ' inventory · ' + dayLabel(row.count_date);
+    var html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>@page{size:letter;margin:.45in}body{font:10pt -apple-system,Helvetica,Arial,sans-serif;color:#111}h1{font:600 17pt Georgia,serif;margin:0 0 4px}h2{font:600 12pt Georgia,serif;margin:18px 0 4px}.meta{color:#444;margin:0 0 12px}.note{color:#555;margin:0 0 6px}' +
+      'table{width:100%;border-collapse:collapse}th{text-align:left;font-size:8pt;text-transform:uppercase;letter-spacing:.06em;color:#555;border-bottom:1.5px solid #111;padding:4px 6px}td{padding:3px 6px;border-bottom:1px solid #ddd;vertical-align:top}.r{text-align:right;white-space:nowrap}' +
+      'tr.sub td{font:600 12pt Georgia,serif;padding-top:14px;border-bottom:1.5px solid #111}tr.sec td{font-weight:600;font-size:8.5pt;text-transform:uppercase;letter-spacing:.06em;color:#555;background:#f3f0ea}tr.miss td{background:#fff4ec}tr.miss b{color:#b4441c;font-size:8.5pt;letter-spacing:.04em}i{color:#777;font-size:8.5pt}td.id{font-family:Menlo,monospace;font-size:8pt}td.none{color:#777;text-align:center;padding:14px}tr{break-inside:avoid}</style></head><body>' +
+      '<h1>' + esc(title) + '</h1><p class="meta">' + (isDone(row) ? 'Saved' : 'Not saved yet (in progress)') + (row.counted_by ? ' · counted by ' + esc(row.counted_by) : '') + ' · ' + all.length + ' items: ' + nCounted + ' counted, <b>' + nMissing + ' not counted</b>' + (orphans.length ? ', and ' + orphans.length + ' counted item' + (orphans.length === 1 ? ' was' : 's were') + ' deleted since' : '') + (show !== 'missing' ? ' · value of what’s shown ' + money(value) : '') + ' · printed ' + esc(dayLabel(iso(new Date()))) + '</p>' +
+      '<table><thead><tr><th>Item</th><th>Vendor</th><th class="r">Count</th><th>Unit</th><th class="r">Cost</th><th class="r">Value</th><th class="r">Added</th></tr></thead><tbody>' + body + '</tbody></table>' + orph +
+      '<script>window.onload=function(){setTimeout(function(){window.print()},250)}<\/script></body></html>';
+    var w = window.open('', '_blank'); if (!w) return false;
+    w.document.open(); w.document.write(html); w.document.close();
+    return true;
+  }
   function countSheet() {
     flush();
     var boxes = CATS.map(function (c) { var n = I.items.filter(function (it) { return it.category === c.id && it.active !== false; }).length; var cb = h('input', { type: 'checkbox', value: c.id }); cb.checked = c.id === I.cat; return [cb, h('label', { cls: 'sc-check' }, [cb, ' ' + c.label + ' (' + n + ')'])]; });
@@ -2822,20 +2885,20 @@
     var body = h('div', { cls: 'iv-toolbtns' }, [
       h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Start a new inventory', on: { click: startCount } }),
       I.cat === 'bev' && I.ctx && /owner|manager/.test(I.ctx.role || '') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Check wines against the last inventory', title: 'Delete wines with no count, and put back counted wines that were deleted', on: { click: wineCheck } }) : null,
-      I.cat === 'bev' && I.ctx && /owner|manager/.test(I.ctx.role || '') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Remove uncounted wines', title: 'Delete wines that have no count in a month you pick', on: { click: cleanupWines } }) : null,
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Edit pricing', title: 'Open the pricing detail for ' + catOf(I.cat).label.toLowerCase(), on: { click: function () {
         var cp = I.el.querySelector('.iv-cpricing'); if (!cp) return;
         var chev = cp.querySelector('.iv-chev'); if (chev && chev.getAttribute('aria-expanded') !== 'true') chev.click();
         cp.scrollIntoView({ block: 'start', behavior: 'smooth' });
       } } }),
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Edit vendors', on: { click: function () { flush(); I.vendOpen = true; I.toVendors = true; location.hash = '#inventory'; } } }),
+      h('button', { type: 'button', cls: 'ed-btn small', text: 'Print a saved inventory', title: 'Every item with its count in an inventory you pick, and what wasn’t counted', on: { click: function () { printSavedDialog(I.cat); } } }),
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Print count sheet', title: 'A blank sheet to count on', on: { click: countSheet } }),
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Print the inventory', title: 'Print this inventory page', on: { click: function () { window.print(); } } })
     ]);
     body.hidden = !I.toolsOpen;
     var tog = h('button', { type: 'button', cls: 'iv-chev', 'aria-expanded': I.toolsOpen ? 'true' : 'false', 'aria-label': 'Show or hide the inventory tools' });
     function flip() { I.toolsOpen = body.hidden; body.hidden = !body.hidden; tog.setAttribute('aria-expanded', body.hidden ? 'false' : 'true'); }
-    return h('div', { cls: 'is-bar iv-toolscard' }, [h('div', { cls: 'is-bar-h iv-fold', on: { click: function (e) { if (e.target.closest('.iv-toolbtns')) return; flip(); } } }, [h('div', null, [h('b', { text: 'Inventory tools' }), h('span', { text: 'Start a new inventory, ' + (I.cat === 'bev' ? 'remove uncounted wines, ' : '') + 'pricing and printing' })]), tog]), body]);
+    return h('div', { cls: 'is-bar iv-toolscard' }, [h('div', { cls: 'is-bar-h iv-fold', on: { click: function (e) { if (e.target.closest('.iv-toolbtns')) return; flip(); } } }, [h('div', null, [h('b', { text: 'Inventory tools' }), h('span', { text: 'Start a new inventory, ' + (I.cat === 'bev' ? 'check wines against the last inventory, ' : '') + 'pricing, vendors and printing' })]), tog]), body]);
   }
   function catPricing() {
     var cid = I.cat, items = I.items.filter(function (it) { return it.category === cid && it.active !== false && (cid !== 'bev' || !I.sub || I.sub === 'all' || subOf(it) === I.sub); });
