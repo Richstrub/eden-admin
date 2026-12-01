@@ -3886,3 +3886,7 @@ body.rp-open{overflow:hidden}
 .iv-vintcard.alert .iv-vfold{margin-top:12px;padding-top:10px;border-top:1px solid rgba(0,0,0,.08)}
 /* inventory: the folded tools card */
 .iv-toolbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+/* inventory: recent invoices folded behind the round arrow */
+.iv-reccard>.iv-card-h{flex-wrap:nowrap;margin-bottom:0;cursor:pointer}
+.iv-reccard>.iv-card-h>div>b,.iv-reccard>.iv-card-h>div>span{display:block}
+.iv-recbody{margin-top:10px}

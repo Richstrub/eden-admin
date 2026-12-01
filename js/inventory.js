@@ -2586,13 +2586,18 @@
     var list = I.invoices.slice(0, 8);
     if (!list.length) return h('p', { cls: 'sc-sub', text: 'No invoices scanned yet. Use Scan invoice.' });
     var d30 = iso(new Date(Date.now() - 30 * 864e5)), spent30 = I.invoices.filter(function (v) { return v.invoice_date >= d30; }).reduce(function (a, v) { return a + (+v.total || 0); }, 0);
-    return h('div', { cls: 'iv-card' }, [
-      h('div', { cls: 'iv-card-h' }, [h('b', { text: 'Recent invoices' }), h('span', { text: money(spent30) + ' on invoices dated in the last 30 days' })]),
-      h('table', { cls: 'iv-mini' }, [h('thead', null, h('tr', null, [h('th', { text: 'Date' }), h('th', { text: 'Vendor' }), h('th', { cls: 'r', text: 'Lines matched' }), h('th', { cls: 'r', text: 'Total' })])),
+    // folded behind the round arrow (closed until opened), like the other cards
+    var tog = h('button', { type: 'button', cls: 'iv-chev', 'aria-expanded': I.recInvOpen ? 'true' : 'false', 'aria-label': 'Show or hide the recent invoices' });
+    var body = h('div', { cls: 'iv-recbody' }); body.hidden = !I.recInvOpen;
+    function flip() { I.recInvOpen = body.hidden; body.hidden = !body.hidden; tog.setAttribute('aria-expanded', body.hidden ? 'false' : 'true'); }
+    body.appendChild(h('table', { cls: 'iv-mini' }, [h('thead', null, h('tr', null, [h('th', { text: 'Date' }), h('th', { text: 'Vendor' }), h('th', { cls: 'r', text: 'Lines matched' }), h('th', { cls: 'r', text: 'Total' })])),
         h('tbody', null, list.map(function (v) {
           var ls = (v.lines || []).filter(function (L) { return L && L.description; }), mt = ls.filter(function (L) { return L.item_id; }).length;
           return h('tr', null, [h('td', { text: shortDay(v.invoice_date) }), h('td', { text: (v.vendor || 'Unknown') + (v.invoice_no ? ' · #' + v.invoice_no : '') }), h('td', { cls: 'r' + (mt < ls.length ? ' iv-warn' : ''), text: mt + ' of ' + ls.length }), h('td', { cls: 'r', text: v.total != null ? money(+v.total) : '—' })]);
-        }))])
+        }))]));
+    return h('div', { cls: 'iv-card iv-reccard' }, [
+      h('div', { cls: 'iv-card-h iv-fold', on: { click: flip } }, [h('div', null, [h('b', { text: 'Recent invoices' }), h('span', { text: money(spent30) + ' on invoices dated in the last 30 days' })]), tog]),
+      body
     ]);
   }
   function invOverview() {
