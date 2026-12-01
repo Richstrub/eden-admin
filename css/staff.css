@@ -3881,3 +3881,6 @@ body.rp-open{overflow:hidden}
 .iv-cleanrow input{margin-top:3px}
 .iv-cleanrow b{display:block;font-weight:500}
 .iv-cleanrow small{display:block;color:#7a6f62;font-size:.8rem}
+/* inventory: new vintages waiting, folded behind the round arrow like the other cards */
+.iv-vfold>.iv-vrows{margin-top:8px}
+.iv-vintcard.alert .iv-vfold{margin-top:12px;padding-top:10px;border-top:1px solid rgba(0,0,0,.08)}

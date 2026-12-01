@@ -2502,8 +2502,17 @@
           h('label', { cls: 'iv-vrm' }, [rm, ' remove the old bottle']),
           h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Done — menu updated', on: { click: function () { vintageDone(p, rm.checked); } } })])]));
     });
-    wait.forEach(function (p) { kids.push(h('div', { cls: 'iv-vrow' }, [h('div', null, [h('b', { text: showName(p.nw) }), h('span', { text: 'waiting for ' + showName(p.old) + ' to run out' + (p.oh ? ' · ' + qty(p.oh.n) + ' left at the ' + dayLabel(p.oh.d) + ' count' : ' · not counted yet') })])])); });
-    return h('div', { cls: 'is-bar iv-vintcard' + (out.length ? ' alert' : '') }, [h('div', { cls: 'is-bar-h' }, [h('div', null, [h('b', { text: out.length ? out.length + ' wine' + (out.length === 1 ? '' : 's') + ' to switch on the menu' : 'New vintages waiting' }), h('span', { text: out.length ? 'The old vintage ran out. Change the wine list, then press Done.' : 'They take over when the old vintage’s count reaches 0.' })])]), h('div', { cls: 'iv-vrows' }, kids)]);
+    var waitRows = wait.map(function (p) { return h('div', { cls: 'iv-vrow' }, [h('div', null, [h('b', { text: showName(p.nw) }), h('span', { text: 'waiting for ' + showName(p.old) + ' to run out' + (p.oh ? ' · ' + qty(p.oh.n) + ' left at the ' + dayLabel(p.oh.d) + ' count' : ' · not counted yet') })])]); });
+    // the vintages still waiting fold away behind an arrow (closed until opened); wines to switch now always show
+    var waitFold = null;
+    if (wait.length) {
+      var wbody = h('div', { cls: 'iv-vrows' }, waitRows); wbody.hidden = !I.vintOpen;
+      var wtog = h('button', { type: 'button', cls: 'iv-chev', 'aria-expanded': I.vintOpen ? 'true' : 'false', 'aria-label': 'Show or hide the new vintages waiting' });
+      var wflip = function () { I.vintOpen = wbody.hidden; wbody.hidden = !wbody.hidden; wtog.setAttribute('aria-expanded', wbody.hidden ? 'false' : 'true'); };
+      waitFold = h('div', { cls: 'iv-vfold' }, [h('div', { cls: 'is-bar-h iv-fold', on: { click: wflip } }, [h('div', null, [h('b', { text: wait.length + ' new vintage' + (wait.length === 1 ? '' : 's') + ' waiting' }), h('span', { text: 'They take over when the old vintage’s count reaches 0.' })]), wtog]), wbody]);
+    }
+    if (!out.length) return h('div', { cls: 'is-bar iv-vintcard iv-vintwait' }, [waitFold]);
+    return h('div', { cls: 'is-bar iv-vintcard alert' }, [h('div', { cls: 'is-bar-h' }, [h('div', null, [h('b', { text: out.length + ' wine' + (out.length === 1 ? '' : 's') + ' to switch on the menu' }), h('span', { text: 'The old vintage ran out. Change the wine list, then press Done.' })])]), h('div', { cls: 'iv-vrows' }, kids), waitFold]);
   }
   function renderOverview(wrap) {
     wrap.appendChild(h('div', { cls: 'iv-titlebar' }, [
