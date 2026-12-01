@@ -182,6 +182,7 @@
       var move = I.items.filter(function (it) { return it.category === 'food' && NA_RE.test(String(it.section || '')); });
       if (move.length) { move.forEach(function (it) { it.category = 'bev'; }); saveItems(move).then(function () { status('Moved ' + move.length + ' soft drink, juice, coffee and tea item' + (move.length === 1 ? '' : 's') + ' to Beverages → N/A.', 'ok'); }, function () {}); }
       I.settingsOn = !!res[4];
+      I.vendCol = !!(res[4] && 'vendors' in res[4]); I.vendInfo = (res[4] && res[4].vendors && typeof res[4].vendors === 'object') ? res[4].vendors : {};
       return Promise.all([loadAlerts(), loadAudit(), loadInvLines(), loadMatch()]);
     }, function (e) {
       I.loading = false; I.loaded = true;
@@ -848,7 +849,7 @@
     return inp;
   }
   window.EdenVendSuggest = function (inp) { return vendSuggest(inp); };
-  function vendorList() { return uniq(I.items.map(function (x) { return x.vendor; }).concat((I.invoices || []).map(function (v) { return v.vendor; }))).sort(function (a, b) { return a.localeCompare(b); }); }
+  function vendorList() { return uniq(I.items.map(function (x) { return x.vendor; }).concat((I.invoices || []).map(function (v) { return v.vendor; }), Object.keys(I.vendInfo || {}))).sort(function (a, b) { return a.localeCompare(b); }); }
   var RCV_UNITS = ['case', 'each', 'bottle', 'can', 'keg', 'lb', 'oz', 'kg', 'g', 'gal', 'qt', 'box', 'bag', 'pack', 'dozen', 'bunch', 'flat', 'tray', 'sleeve', 'roll'];
   function priceDialog(it) {
     var cu = it.unit || 'each', lp = lastPrice(it);
@@ -2368,6 +2369,74 @@
           m.close(); combineVendors(keepSel.value, others);
         } } })]);
   }
+  /* ---------- Vendors: everyone the inventory buys from, with contact details; rename, combine, add, remove ---------- */
+  var VFIELDS = [['rep', 'Sales rep'], ['phone', 'Phone'], ['email', 'Email'], ['site', 'Ordering website'], ['account', 'Account #'], ['order_days', 'Order by (days and cutoff)'], ['delivery', 'Delivery days'], ['minimum', 'Order minimum'], ['notes', 'Notes']];
+  function saveVendInfo(next) {
+    if (!I.vendCol) return Promise.reject({ missing: true });
+    return sb().from('inventory_settings').update({ vendors: next, updated_at: new Date().toISOString() }).eq('id', 1).then(function (r) { if (r.error) throw r.error; I.vendInfo = next; });
+  }
+  function vendStats(v) {
+    var d90 = iso(new Date(Date.now() - 90 * 864e5)), invs = (I.invoices || []).filter(function (x) { return x.vendor === v; });
+    return { items: I.items.filter(function (it) { return it.vendor === v; }).length, invs: invs.length, last: invs.reduce(function (a, x) { return x.invoice_date > a ? x.invoice_date : a; }, ''),
+      spend: invs.filter(function (x) { return x.invoice_date >= d90; }).reduce(function (a, x) { return a + (+x.total || 0); }, 0) };
+  }
+  function vendorsCard() {
+    var list = vendorList();
+    var tog = h('button', { type: 'button', cls: 'iv-chev', 'aria-expanded': I.vendOpen ? 'true' : 'false', 'aria-label': 'Show or hide the vendors' });
+    var body = h('div', { cls: 'iv-recbody' }); body.hidden = !I.vendOpen;
+    function flip() { I.vendOpen = body.hidden; body.hidden = !body.hidden; tog.setAttribute('aria-expanded', body.hidden ? 'false' : 'true'); }
+    body.appendChild(h('div', { cls: 'iv-vendtools' }, [
+      h('button', { type: 'button', cls: 'ed-btn small', text: '+ Add a vendor', on: { click: function () { vendorDialog(null); } } }),
+      list.length > 1 ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Combine vendors…', on: { click: function () { combineDialog(null); } } }) : null,
+      I.vendCol ? null : h('span', { cls: 'sc-sub', text: 'To save contact details, run supabase/inventory-vendors.sql in Supabase once. Renaming and combining work now.' })
+    ]));
+    body.appendChild(list.length ? h('table', { cls: 'iv-mini iv-vendt' }, [h('thead', null, h('tr', null, [h('th', { text: 'Vendor' }), h('th', { text: 'Contact' }), h('th', { cls: 'r', text: 'Items' }), h('th', { text: 'Last invoice' }), h('th', { cls: 'r', text: '90-day spend' }), h('th')])),
+      h('tbody', null, list.map(function (v) {
+        var st = vendStats(v), inf = (I.vendInfo || {})[v] || {};
+        var contact = [inf.rep, inf.phone, inf.email].filter(Boolean).join(' · ');
+        return h('tr', null, [h('td', null, h('button', { type: 'button', cls: 'iv-pastlink', text: v, on: { click: function () { vendorDialog(v); } } })), h('td', { cls: contact ? '' : 'iv-dim', text: contact || '—' }), h('td', { cls: 'r', text: String(st.items) }),
+          h('td', { text: st.last ? shortDay(st.last) : '—' }), h('td', { cls: 'r', text: st.spend ? money(st.spend) : '—' }), h('td', { cls: 'r' }, h('button', { type: 'button', cls: 'ed-btn small', text: 'Edit', on: { click: function () { vendorDialog(v); } } }))]);
+      }))]) : h('p', { cls: 'sc-sub', text: 'No vendors yet. Add one, or set a vendor on an item.' }));
+    return h('div', { cls: 'iv-card iv-reccard iv-vendcard', id: 'ivVendors' }, [
+      h('div', { cls: 'iv-card-h iv-fold', on: { click: flip } }, [h('div', null, [h('b', { text: 'Vendors · ' + list.length }), h('span', { text: 'Rename, combine or add vendors, and keep each one’s rep, phone, ordering days and account number' })]), tog]),
+      body
+    ]);
+  }
+  function vendorDialog(name) {
+    var inf = name ? Object.assign({}, (I.vendInfo || {})[name] || {}) : {}, st = name ? vendStats(name) : null;
+    var nameIn = h('input', { type: 'text', value: name || '', placeholder: 'e.g. Sysco' }), msg = h('p', { cls: 'sc-msg', role: 'status' });
+    var f = {}; VFIELDS.forEach(function (x) { f[x[0]] = x[0] === 'notes' ? h('textarea', { rows: '3' }) : h('input', { type: x[0] === 'email' ? 'email' : x[0] === 'phone' ? 'tel' : 'text', value: inf[x[0]] || '' }); if (x[0] === 'notes') f.notes.value = inf.notes || ''; });
+    var rows = [];
+    for (var i = 0; i < VFIELDS.length - 1; i += 2) rows.push(h('div', { cls: 'sc-row2' }, [lbl(VFIELDS[i][1], f[VFIELDS[i][0]]), VFIELDS[i + 1] && VFIELDS[i + 1][0] !== 'notes' ? lbl(VFIELDS[i + 1][1], f[VFIELDS[i + 1][0]]) : null]));
+    if (VFIELDS.length % 2 === 0) rows.push(lbl(VFIELDS[VFIELDS.length - 2][1], f[VFIELDS[VFIELDS.length - 2][0]]));
+    var kids = [lbl('Vendor name', nameIn),
+      st ? h('p', { cls: 'sc-sub', text: st.items + ' item' + (st.items === 1 ? '' : 's') + ' · ' + st.invs + ' scanned invoice' + (st.invs === 1 ? '' : 's') + (st.last ? ' · last ' + dayLabel(st.last) : '') + '. Changing the name changes it on every item, invoice and price.' }) : null]
+      .concat(I.vendCol ? rows.concat([lbl('Notes', f.notes)]) : [h('p', { cls: 'sc-sub', text: 'Run supabase/inventory-vendors.sql in Supabase once to keep contact details here.' })], [msg]);
+    var foot = [name ? h('button', { type: 'button', cls: 'ed-btn small danger', text: 'Remove vendor', on: { click: removeV } }) : null, h('span', { cls: 'sc-sp' }),
+      h('button', { type: 'button', cls: 'ed-btn small', text: 'Cancel', on: { click: function () { m.close(); } } }), h('button', { type: 'button', cls: 'ed-btn', text: 'Save', on: { click: save } })];
+    var m = modal(name ? 'Vendor · ' + name : 'Add a vendor', kids, foot);
+    function removeV() {
+      if (!confirm('Remove “' + name + '”? It comes off ' + st.items + ' item' + (st.items === 1 ? '' : 's') + ' (they’ll have no vendor) and its contact details are deleted. Scanned invoices keep the name.')) return;
+      var items = I.items.filter(function (it) { return it.vendor === name; }); items.forEach(function (it) { it.vendor = ''; });
+      var next = Object.assign({}, I.vendInfo || {}); delete next[name];
+      Promise.all([items.length ? saveItems(items) : null, I.vendCol ? saveVendInfo(next) : null]).then(function () { m.close(); render(); status('Removed “' + name + '”.', 'ok'); }, function (e) { msg.textContent = isPerm(e) ? 'Your role can’t change vendors.' : 'Couldn’t remove it.'; });
+    }
+    function save() {
+      var nn = nameIn.value.trim().replace(/\s+/g, ' '); if (!nn) { msg.textContent = 'Give the vendor a name.'; return; }
+      var clash = vendorList().filter(function (v) { return v !== name && normS(v) === normS(nn); })[0];
+      if (clash && !confirm('“' + clash + '” is already a vendor. Combine “' + (name || nn) + '” into it?')) return;
+      if (clash) nn = clash;
+      var info = {}; if (I.vendCol) VFIELDS.forEach(function (x) { var v = String(f[x[0]].value || '').trim(); if (v) info[x[0]] = v; });
+      var next = Object.assign({}, I.vendInfo || {});
+      if (name && name !== nn) delete next[name];
+      next[nn] = Object.assign({}, clash ? next[nn] || {} : {}, info);
+      msg.textContent = 'Saving…';
+      var jobs = [I.vendCol ? saveVendInfo(next) : Promise.resolve()];
+      if (name && name !== nn) jobs.push(combineVendors(nn, [name]));
+      Promise.all(jobs).then(function () { m.close(); render(); status(name ? (name !== nn ? 'Renamed “' + name + '” to “' + nn + '”.' : 'Saved ' + nn + '.') : 'Added ' + nn + '.', 'ok'); },
+        function (e) { msg.textContent = isPerm(e) ? 'Your role can’t change vendors.' : isMissing(e) ? 'Run supabase/inventory-vendors.sql in Supabase first.' : 'Couldn’t save.'; });
+    }
+  }
   function dupVendorCard() {
     var d = dupVendors(); if (!d.length) return null;
     return h('div', { cls: 'is-bar iv-dupv' }, [h('div', { cls: 'is-bar-h' }, [h('div', null, [h('b', { text: d.length === 1 ? 'These look like the same vendor' : d.length + ' vendors are listed under more than one name' }), h('span', { text: d.map(function (g) { return g.join(' / '); }).join(' · ') })]),
@@ -2565,6 +2634,8 @@
     if (window.EdenInvoiceScan && window.EdenInvoiceScan.bar) wrap.appendChild(window.EdenInvoiceScan.bar(scanApi()));
     wrap.appendChild(recentInvoices());
     var dv = dupVendorCard(); if (dv) wrap.appendChild(dv);
+    wrap.appendChild(vendorsCard());
+    if (I.toVendors) { I.toVendors = false; setTimeout(function () { var vc = document.getElementById('ivVendors'); if (vc) vc.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 300); }
     var audit = auditCard(); if (audit) wrap.appendChild(audit);
     var alerts = alertsCard(); if (alerts) wrap.appendChild(alerts);
     // what's on hand now
@@ -2686,6 +2757,7 @@
         var chev = cp.querySelector('.iv-chev'); if (chev && chev.getAttribute('aria-expanded') !== 'true') chev.click();
         cp.scrollIntoView({ block: 'start', behavior: 'smooth' });
       } } }),
+      h('button', { type: 'button', cls: 'ed-btn small', text: 'Edit vendors', on: { click: function () { flush(); I.vendOpen = true; I.toVendors = true; location.hash = '#inventory'; } } }),
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Print count sheet', title: 'A blank sheet to count on', on: { click: countSheet } }),
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Print the inventory', title: 'Print this inventory page', on: { click: function () { window.print(); } } })
     ]);

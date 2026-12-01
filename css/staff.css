@@ -3890,3 +3890,5 @@ body.rp-open{overflow:hidden}
 .iv-reccard>.iv-card-h{flex-wrap:nowrap;margin-bottom:0;cursor:pointer}
 .iv-reccard>.iv-card-h>div>b,.iv-reccard>.iv-card-h>div>span{display:block}
 .iv-recbody{margin-top:10px}
+.iv-vendtools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.iv-vendt td.iv-dim{color:#aaa}
