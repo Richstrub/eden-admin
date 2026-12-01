@@ -811,6 +811,43 @@
       lp ? [money(+lp.invoice_price || +lp.unit_cost) + (lp.invoice_unit ? ' / ' + lp.invoice_unit : ''), h('small', { text: ' · ' + shortDay(lp.price_date).replace(/, \d{4}$/, '') + (lp.invoice_id ? '' : ' · typed in') })] : '+ Enter price');
   }
   function lastPrice(it) { var hs = (I.priceHist && I.priceHist[it.id]) || []; return hs[0] || null; }
+  // type-ahead for a free-text vendor box: as you type, matching vendors drop down under it (tap or Enter to fill;
+  // anything typed that isn't on the list is kept as a new vendor). Works on iPad, where <datalist> doesn't.
+  function vendSuggest(inp) {
+    inp.removeAttribute('list'); inp.setAttribute('autocomplete', 'off'); inp.setAttribute('aria-autocomplete', 'list');
+    var pop = null, hits = [], at = -1;
+    function close() { if (pop) { pop.remove(); pop = null; } window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); }
+    function place() { if (!pop) return; var r = inp.getBoundingClientRect(), below = window.innerHeight - r.bottom; pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px'; pop.style.minWidth = Math.max(r.width, 220) + 'px'; if (below < 220 && r.top > below) { pop.style.top = ''; pop.style.bottom = (window.innerHeight - r.top + 4) + 'px'; pop.style.maxHeight = Math.min(300, r.top - 16) + 'px'; } else { pop.style.bottom = ''; pop.style.top = (r.bottom + 4) + 'px'; pop.style.maxHeight = Math.min(300, below - 16) + 'px'; } }
+    function paint() {
+      var typed = normS(inp.value), words = typed.split(' ').filter(Boolean);
+      hits = vendorList().filter(function (v) { var t = normS(v); return t !== typed && words.every(function (w) { return t.indexOf(w) !== -1; }); })
+        .sort(function (a, b) { return (normS(a).indexOf(typed) === 0 ? 0 : 1) - (normS(b).indexOf(typed) === 0 ? 0 : 1) || a.localeCompare(b); }).slice(0, 40);
+      if (!hits.length) { close(); return; }
+      if (!pop) { pop = h('div', { cls: 'iv-sp-pop iv-vsug', role: 'listbox' }); document.body.appendChild(pop); window.addEventListener('scroll', place, true); window.addEventListener('resize', place); }
+      pop.innerHTML = ''; at = words.length ? 0 : -1;
+      hits.forEach(function (v, i) {
+        var b = h('button', { type: 'button', cls: 'iv-sp-o' + (i === at ? ' on' : ''), role: 'option', 'data-i': String(i) }, [h('span', { text: v })]);
+        b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        b.addEventListener('click', function () { pick(v); });
+        pop.appendChild(b);
+      });
+      place();
+    }
+    function mark() { if (!pop) return; [].forEach.call(pop.querySelectorAll('.iv-sp-o'), function (b) { var on = +b.getAttribute('data-i') === at; b.classList.toggle('on', on); if (on) b.scrollIntoView({ block: 'nearest' }); }); }
+    function pick(v) { inp.value = v; close(); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); close(); }
+    inp.addEventListener('focus', paint);
+    inp.addEventListener('input', function (e) { if (e.isTrusted !== false) paint(); });
+    inp.addEventListener('blur', function () { setTimeout(close, 150); });
+    inp.addEventListener('keydown', function (e) {
+      if (!pop) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); at = Math.min(hits.length - 1, at + 1); mark(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, at - 1); mark(); }
+      else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); e.stopPropagation(); pick(hits[at]); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    });
+    return inp;
+  }
+  window.EdenVendSuggest = function (inp) { return vendSuggest(inp); };
   function vendorList() { return uniq(I.items.map(function (x) { return x.vendor; }).concat((I.invoices || []).map(function (v) { return v.vendor; }))).sort(function (a, b) { return a.localeCompare(b); }); }
   var RCV_UNITS = ['case', 'each', 'bottle', 'can', 'keg', 'lb', 'oz', 'kg', 'g', 'gal', 'qt', 'box', 'bag', 'pack', 'dozen', 'bunch', 'flat', 'tray', 'sleeve', 'roll'];
   function priceDialog(it) {
@@ -818,7 +855,7 @@
     var rcvSel = h('select', { 'aria-label': 'Price is per' }, uniq([it.order_unit || cu, cu].concat(RCV_UNITS)).map(function (u) { return h('option', { value: u, text: u === cu ? u + ' (what it’s counted in)' : u }); }));
     var f = {
       line: h('input', { type: 'text', value: (invNames(it)[0] && invNames(it)[0].desc) || (lp && lp.invoice_line) || it.name || '', placeholder: 'What the invoice calls it' }),
-      vendor: h('input', { type: 'text', value: it.vendor || (lp && lp.vendor) || '', list: 'ivVendRow', placeholder: 'e.g. Sysco' }),
+      vendor: vendSuggest(h('input', { type: 'text', value: it.vendor || (lp && lp.vendor) || '', placeholder: 'e.g. Sysco' })),
       date: h('input', { type: 'date', value: iso(new Date()) }),
       price: h('input', { type: 'text', inputmode: 'decimal', placeholder: 'e.g. 42.50', value: '' }),
       per: h('input', { type: 'text', inputmode: 'decimal', value: it.per_case != null ? qty(+it.per_case) : '', placeholder: 'e.g. 12' })
@@ -1560,7 +1597,7 @@
         msg.textContent = said.length ? 'Changed ' + said.join(' and ') + ' to match.' : '';
       }),
       pack: h('input', { type: 'text', value: it.pack || '', placeholder: 'e.g. 6/#10 cans, 750ml' }),
-      vendor: h('input', { type: 'text', value: it.vendor || '', list: 'ivVendors', placeholder: 'Optional' }),
+      vendor: vendSuggest(h('input', { type: 'text', value: it.vendor || '', placeholder: 'Optional' })),
       par: h('input', { type: 'text', inputmode: 'decimal', value: qty(it.par), placeholder: 'How many to keep on hand' }),
       max: h('input', { type: 'text', inputmode: 'decimal', value: qty(it.max_qty), placeholder: 'The most to have on hand' }),
       cost: h('input', { type: 'text', inputmode: 'decimal', value: it.cost != null ? String(it.cost) : '', placeholder: 'Cost per unit, e.g. 24.50' }),
@@ -1635,7 +1672,7 @@
             edit.hidden = false; edit.innerHTML = '';
             var g = {
               date: h('input', { type: 'date', value: p.price_date || '' }),
-              vendor: h('input', { type: 'text', value: p.vendor || '' }),
+              vendor: vendSuggest(h('input', { type: 'text', value: p.vendor || '' })),
               line: h('input', { type: 'text', value: p.invoice_line || '' }),
               price: h('input', { type: 'text', inputmode: 'decimal', value: p.invoice_price != null ? String(+p.invoice_price) : '' }),
               unit: h('input', { type: 'text', value: p.invoice_unit || '' }),

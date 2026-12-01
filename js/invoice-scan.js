@@ -436,7 +436,7 @@
     });
     match(inv, links);
     var f = {
-      vendor: h('input', { type: 'text', value: inv.vendor || '', placeholder: 'Who is this invoice from?' }),
+      vendor: (function (el) { return window.EdenVendSuggest ? window.EdenVendSuggest(el) : el; })(h('input', { type: 'text', value: inv.vendor || '', placeholder: 'Who is this invoice from?' })),
       no: h('input', { type: 'text', value: inv.invoice_no || '', placeholder: 'Optional' }),
       date: h('input', { type: 'date', value: /^\d{4}-\d\d-\d\d$/.test(inv.date || '') ? inv.date : (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date()) })
     };
