@@ -97,6 +97,42 @@
   function countRow() { return I.counts.filter(function (c) { return c.category === I.cat && c.count_date === I.date; })[0] || null; }
   // a count stays "in progress" (finished_at empty) until Save inventory — it can run over several days
   function isDone(c) { return !I.finCol || !!c.finished_at; }
+  // saved (finished) inventories with something counted, newest first: these can be opened and corrected
+  function savedRows(cid) {
+    return I.counts.filter(function (c) { return (cid == null || c.category === cid) && isDone(c) && c.counts && Object.keys(c.counts).length; })
+      .sort(function (a, b) { return a.count_date < b.count_date ? 1 : -1; });
+  }
+  // the count to go back to after correcting a past one: the inventory in progress, else today
+  function currentDate(cid) { var o = openRows(cid)[0]; return o ? o.count_date : iso(new Date()); }
+  function editPast(cid, day) {
+    flush(); I.date = day; I.filter = '';
+    var toBar = function (n) { var pb = I.el && I.el.querySelector('.iv-pastbar'); if (pb) pb.scrollIntoView({ block: 'center' }); else if (n < 20) setTimeout(function () { toBar(n + 1); }, 150); };
+    setTimeout(function () { toBar(0); }, 100);
+    if (I.page === 'cat' && I.cat === cid) { render(); status('Editing the saved ' + catOf(cid).label.toLowerCase() + ' inventory of ' + dayLabel(day) + '. Changes save to it as you type.', 'ok'); return; }
+    I.wantDate = day; location.hash = '#inventory/' + SLUG[cid];
+  }
+  function pastInventories() {
+    var all = savedRows(null); if (!all.length) return null;
+    var days = []; all.forEach(function (r) { if (days.indexOf(r.count_date) < 0) days.push(r.count_date); });
+    var open = false, shown = days.slice(0, 6);
+    var tbody = h('tbody');
+    function fill() {
+      tbody.innerHTML = '';
+      (open ? days : shown).forEach(function (d) {
+        tbody.appendChild(h('tr', null, [h('td', { text: dayLabel(d) })].concat(CATS.map(function (c) {
+          var r = all.filter(function (x) { return x.category === c.id && x.count_date === d; })[0];
+          return h('td', null, r ? h('button', { type: 'button', cls: 'iv-pastlink', title: 'Open the ' + c.label.toLowerCase() + ' inventory of ' + dayLabel(d) + ' to fix a count', text: 'Edit · ' + Object.keys(r.counts).length, on: { click: function () { editPast(c.id, d); } } }) : h('span', { cls: 'iv-dim', text: '—' }));
+        }))));
+      });
+    }
+    fill();
+    var more = days.length > shown.length ? h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Show all ' + days.length, on: { click: function () { open = !open; more.textContent = open ? 'Show fewer' : 'Show all ' + days.length; fill(); } } }) : null;
+    return h('div', { cls: 'iv-card iv-pastcard' }, [
+      h('div', { cls: 'iv-card-h' }, [h('b', { text: 'Past inventories' }), h('span', { text: 'Missed something? Open a saved inventory and fix it. The number is how many items were counted.' })]),
+      h('table', { cls: 'iv-mini' }, [h('thead', null, h('tr', null, [h('th', { text: 'Date' })].concat(CATS.map(function (c) { return h('th', { text: c.label }); })))), tbody]),
+      more
+    ]);
+  }
   function openRows(cid) {
     if (!I.finCol) return [];
     return I.counts.filter(function (c) { return c.category === cid && !c.finished_at && c.counts && Object.keys(c.counts).length; }).sort(function (a, b) { return a.count_date < b.count_date ? -1 : 1; });
@@ -317,6 +353,21 @@
       h('button', { type: 'button', cls: 'ed-btn', text: 'Start a new inventory', on: { click: startCount } }),
       h('span', { cls: curRow && I.finCol && !curRow.finished_at && ncount ? 'iv-open' : '', text: curRow && I.finCol && curRow.finished_at ? 'Saved inventory of ' + dayLabel(I.date) + ' · ' + ncount + ' counted · changes still save to it' : (I.finCol && ncount ? 'Inventory in progress · started ' + dayLabel(I.date) + ' · ' + ncount + ' counted so far · not saved until you press Save inventory' : 'Counting ' + cat.label.toLowerCase() + ' for ' + dayLabel(I.date) + (ncount ? ' · ' + ncount + ' counted so far' : ' · nothing counted yet')) })
     ]));
+    var past = savedRows(I.cat);
+    if (past.length) {
+      var pick = h('select', { cls: 'iv-pastsel', 'aria-label': 'Edit a past inventory' }, [h('option', { value: '', text: 'Edit a past inventory…' })].concat(past.slice(0, 60).map(function (r) {
+        return h('option', { value: r.count_date, text: dayLabel(r.count_date) + ' · ' + Object.keys(r.counts).length + ' counted' + (r.count_date === I.date ? ' (open now)' : '') });
+      })));
+      pick.addEventListener('change', function () { if (pick.value) editPast(I.cat, pick.value); });
+      wrap.querySelector('.iv-startbar').appendChild(pick);
+    }
+    if (curRow && I.finCol && curRow.finished_at && I.date !== currentDate(I.cat)) {
+      wrap.appendChild(h('div', { cls: 'iv-pastbar', role: 'status' }, [
+        h('div', null, [h('b', { text: 'Editing the saved inventory of ' + dayLabel(I.date) }),
+          h('span', { text: 'Fix any count you missed or got wrong: changes save to this inventory as you type, and the reports use the new numbers.' })]),
+        h('button', { type: 'button', cls: 'ed-btn small', text: 'Done, back to the current count', on: { click: function () { flush(); I.date = currentDate(I.cat); render(); status('Back to the current count.', 'ok'); } } })
+      ]));
+    }
     var unm = unmatchedCard(); if (unm) wrap.appendChild(unm);
     var ufc = useFirstCard(I.cat); if (ufc) wrap.appendChild(ufc);
     var dvc = dupVendorCard(); if (dvc) wrap.appendChild(dvc);
@@ -2477,6 +2528,7 @@
     var uf = useFirstCard(null); if (uf) wrap.appendChild(uf);
     var vco = vintagePairs().some(function (p) { return p.out; }) ? vintageCard() : null; if (vco) wrap.appendChild(vco);
     wrap.appendChild(invOverview());
+    var pastCard = pastInventories(); if (pastCard) wrap.appendChild(pastCard);
     // reports
     wrap.appendChild(h('h2', { cls: 'iv-h2', text: 'Reports' }));
     loadWeeks();
@@ -2646,7 +2698,7 @@
       if (ctx.arg && /^drive/.test(ctx.arg) && window.EdenInvoiceScan) { var arg = ctx.arg; setTimeout(function () { window.EdenInvoiceScan.handleArg(scanApi(), arg); }, 0); }
       var openIt = function () {
         if (I.page !== 'cat') return Promise.resolve();
-        return mergeOpen(I.cat).then(function () { var o = openRows(I.cat)[0]; if (o && (pc !== I.lastOpenCat || !countRow() || !Object.keys(countRow().counts || {}).length)) I.date = o.count_date; I.lastOpenCat = pc; });
+        return mergeOpen(I.cat).then(function () { if (I.wantDate) { I.date = I.wantDate; I.wantDate = null; I.lastOpenCat = pc; return; } var o = openRows(I.cat)[0]; if (o && (pc !== I.lastOpenCat || !countRow() || !Object.keys(countRow().counts || {}).length)) I.date = o.count_date; I.lastOpenCat = pc; });
       };
       if (!I.loaded && !I.loading) { render(); load().then(openIt).then(render); } else openIt().then(render);
     },
