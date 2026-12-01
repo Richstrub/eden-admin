@@ -370,6 +370,7 @@
     var unm = unmatchedCard(); if (unm) wrap.appendChild(unm);
     var ufc = useFirstCard(I.cat); if (ufc) wrap.appendChild(ufc);
     var dvc = dupVendorCard(); if (dvc) wrap.appendChild(dvc);
+    if (I.cat === 'bev') wineNeedCards().forEach(function (nc) { wrap.insertBefore(nc, wrap.querySelector('.iv-cpricing') || null); });
     if (I.cat === 'bev') { var vc = vintageCard(); if (vc) wrap.insertBefore(vc, wrap.querySelector('.iv-cpricing') || null); }
     // summary
     var cur = countRow(), prev = prevRow(), value = 0, counted = 0, prevValue = 0, below = 0;
@@ -2625,6 +2626,40 @@
     if (removeOld) jobs.push(sb().from('inventory_items').delete().eq('id', old.id).then(function (r) { if (r.error) throw r.error; I.items = I.items.filter(function (x) { return x.id !== old.id; }); }));
     status('Saving…', 'dirty');
     Promise.all(jobs).then(function () { status(showName(nw) + ' is the wine on the list now' + (removeOld ? ', and ' + showName(old) + ' is off the inventory.' : '.'), 'ok'); render(); }, saveErr);
+  }
+  /* Beverages: two folded lists above the new vintages — wines with no cost from an invoice yet, and wines not priced on the menu */
+  function foldCard(key, title, sub, kids, cls) {
+    var body = h('div', { cls: 'iv-needrows' }, kids); body.hidden = !I[key];
+    var tog = h('button', { type: 'button', cls: 'iv-chev', 'aria-expanded': I[key] ? 'true' : 'false', 'aria-label': 'Show or hide: ' + title });
+    function flip() { I[key] = body.hidden; body.hidden = !body.hidden; tog.setAttribute('aria-expanded', body.hidden ? 'false' : 'true'); }
+    return h('div', { cls: 'is-bar iv-needcard ' + (cls || '') }, [h('div', { cls: 'is-bar-h iv-fold', on: { click: function (e) { if (e.target.closest('.iv-needrows')) return; flip(); } } }, [h('div', null, [h('b', { text: title }), h('span', { text: sub })]), tog]), body]);
+  }
+  function wineNeedCards() {
+    var wines = I.items.filter(function (it) { return it.category === 'bev' && it.active !== false && subOf(it) === 'wine'; })
+      .sort(function (a, b) { return showName(a).localeCompare(showName(b), undefined, { sensitivity: 'base' }); });
+    if (!wines.length) return [];
+    var out = [];
+    var noCost = wines.filter(function (it) { return !hasCost(it); });
+    out.push(foldCard('needCostOpen', noCost.length ? noCost.length + (noCost.length === 1 ? ' wine needs' : ' wines need') + ' a price from an invoice' : 'Every wine has a price from an invoice',
+      noCost.length ? 'No cost yet, so there’s no cost % or inventory value. Scan the invoice, or type the price in.' : 'Nothing to do here.',
+      noCost.length ? noCost.map(function (it) {
+        return h('div', { cls: 'iv-needrow' }, [h('div', null, [h('button', { type: 'button', cls: 'iv-pastlink', text: showName(it), on: { click: function () { editItem(it); } } }), h('small', { text: [it.section, it.vendor].filter(Boolean).join(' · ') })]),
+          h('button', { type: 'button', cls: 'ed-btn small', text: 'Enter a price', on: { click: function () { priceDialog(it); } } })]);
+      }) : [h('p', { cls: 'sc-sub', text: 'Every wine in the inventory has a cost.' })], noCost.length ? 'warn' : 'done'));
+    var C = window.EdenCosting;
+    if (C) {
+      var list = I.menuAll || C.menuList(menu());
+      var noMenu = wines.filter(function (it) { return !hasMenuPrice(it, list); });
+      out.push(foldCard('needMenuOpen', noMenu.length ? noMenu.length + (noMenu.length === 1 ? ' wine needs' : ' wines need') + ' a price on the menu' : 'Every wine has a menu price',
+        noMenu.length ? 'Not matched to a wine on the guest menu with a glass or bottle price. Match it to the wine list, or add it.' : 'Nothing to do here.',
+        noMenu.length ? noMenu.map(function (it) {
+          return h('div', { cls: 'iv-needrow' }, [h('div', null, [h('button', { type: 'button', cls: 'iv-pastlink', text: showName(it), on: { click: function () { editItem(it); } } }), h('small', { text: [it.section, hasCost(it) ? money(+it.cost) + (it.unit ? ' / ' + it.unit : '') : 'no cost yet'].filter(Boolean).join(' · ') })]),
+            h('div', { cls: 'iv-needact' }, [I.costCols ? menuSelect(it) : null, h('button', { type: 'button', cls: 'ed-btn small', text: '+ Add to the menu', on: { click: function () {
+              var m = modal('Put ' + showName(it) + ' on the menu', [addToMenuForm(it, function () { m.close(); }, false)], [h('span', { cls: 'sc-sp' }), h('button', { type: 'button', cls: 'ed-btn small', text: 'Close', on: { click: function () { m.close(); } } })]);
+            } } })])]);
+        }) : [h('p', { cls: 'sc-sub', text: 'Every wine in the inventory is on the menu with a price.' })], noMenu.length ? 'warn' : 'done'));
+    }
+    return out;
   }
   function vintageCard() {
     var pairs = vintagePairs(); if (!pairs.length) return null;

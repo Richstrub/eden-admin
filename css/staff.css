@@ -3900,3 +3900,15 @@ body.rp-open{overflow:hidden}
 .iv-vendt td{overflow:hidden;text-overflow:ellipsis}
 .iv-vendnone{margin:2px 0 6px}
 @media (max-width:700px){.iv-vendt{table-layout:auto}.iv-vendt th:nth-child(2),.iv-vendt td:nth-child(2),.iv-vendt th:nth-child(4),.iv-vendt td:nth-child(4),.iv-vendt th:nth-child(5),.iv-vendt td:nth-child(5){display:none}}
+/* beverages: wines that need an invoice price / a menu price */
+.iv-needrows{margin-top:10px;max-height:420px;overflow:auto}
+.iv-needrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid rgba(0,0,0,.07)}
+.iv-needrow:first-child{border-top:0}
+.iv-needrow small{display:block;color:#7a6f62;font-size:.8rem;margin-top:2px}
+.iv-needact{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.iv-needact .iv-menusel{min-width:240px}
+.iv-needcard.warn{border-left:4px solid #c9971c}
+.iv-needcard.done{opacity:.8}
+.iv-needact{flex-wrap:nowrap}
+.iv-needact .iv-menusel{width:260px;min-width:0;padding:7px 10px;font-size:.88rem}
+@media (max-width:700px){.iv-needrow{flex-direction:column;align-items:stretch}.iv-needact{flex-wrap:wrap;justify-content:flex-start}.iv-needact .iv-menusel{width:100%}}
