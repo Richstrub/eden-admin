@@ -2821,6 +2821,7 @@
   function toolsCard() {
     var body = h('div', { cls: 'iv-toolbtns' }, [
       h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Start a new inventory', on: { click: startCount } }),
+      I.cat === 'bev' && I.ctx && /owner|manager/.test(I.ctx.role || '') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Check wines against the last inventory', title: 'Delete wines with no count, and put back counted wines that were deleted', on: { click: wineCheck } }) : null,
       I.cat === 'bev' && I.ctx && /owner|manager/.test(I.ctx.role || '') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Remove uncounted wines', title: 'Delete wines that have no count in a month you pick', on: { click: cleanupWines } }) : null,
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Edit pricing', title: 'Open the pricing detail for ' + catOf(I.cat).label.toLowerCase(), on: { click: function () {
         var cp = I.el.querySelector('.iv-cpricing'); if (!cp) return;
@@ -2891,6 +2892,107 @@
   }
   /* Beverages: take wines off the inventory that weren't counted in a given month (list shown first, all ticked; untick to keep).
      "Counted" means the wine has a number (0 included) in any beverage count dated in that month. */
+  /* Beverages: check the wines against the last saved beverage inventory.
+     1) wines with no count in it → delete (ticked; untick to keep). New vintages waiting and wines added after that count are left alone.
+     2) counts in it whose item no longer exists (deleted by mistake) → put the item back under the same id, so its counts reconnect.
+        The name comes from what still points at that id: scanned invoice lines, Square sales links, cocktail builds. */
+  function wineCheck() {
+    flush();
+    var rows = I.counts.filter(function (c) { return c.category === 'bev' && c.counts && Object.keys(c.counts).length; })
+      .sort(function (a, b) { return a.count_date < b.count_date ? 1 : -1; });
+    if (!rows.length) { status('There’s no saved beverage inventory to check against.', 'err'); return; }
+    var pickRow = rows.filter(isDone)[0] || rows[0];
+    var sel = h('select', { 'aria-label': 'Inventory to check against' }, rows.slice(0, 24).map(function (r) { return h('option', { value: r.id, text: dayLabel(r.count_date) + ' · ' + Object.keys(r.counts).length + ' counted' + (isDone(r) ? '' : ' (in progress)') }); }));
+    sel.value = pickRow.id;
+    var info = h('p', { cls: 'sc-sub' }), delBox = h('div', { cls: 'iv-cleanlist' }), resBox = h('div', { cls: 'iv-restore' }), msg = h('p', { cls: 'sc-msg', role: 'status' });
+    var go = h('button', { type: 'button', cls: 'ed-btn', text: 'Apply' });
+    var extra = { sales: [], builds: [] };
+    Promise.all([
+      sb().from('sales_item_links').select('key,kind,ref').eq('kind', 'inv').then(function (r) { return r.error ? [] : r.data || []; }, function () { return []; }),
+      sb().from('cocktail_builds').select('name,ingredients').then(function (r) { return r.error ? [] : r.data || []; }, function () { return []; })
+    ]).then(function (res) { extra.sales = res[0]; extra.builds = res[1]; paint(); });
+    var WSEC = ['Sparkling wine', 'White wine', 'Rosé', 'Red wine', 'Dessert wine'];
+    function clues(id) {
+      var c = { names: [], vendor: '', cost: null, ml: null, per: null };
+      (I.invoices || []).slice().sort(function (a, b) { return a.invoice_date < b.invoice_date ? 1 : -1; }).forEach(function (v) {
+        (v.lines || []).forEach(function (L) { if (L && L.item_id === id) { if (L.description) c.names.push(L.description); if (!c.vendor && v.vendor) c.vendor = v.vendor; if (c.cost == null && L.new_cost != null) c.cost = +L.new_cost; if (!c.ml && L.bottle_ml) c.ml = L.bottle_ml; } });
+      });
+      extra.sales.forEach(function (l) { if (l.ref === id) { var parts = String(l.key || '').split('|'); if (parts[1]) c.names.push(parts[1].replace(/\b\w/g, function (x) { return x.toUpperCase(); }) + (parts[2] && parts[2] !== 'regular' ? ' (' + parts[2] + ')' : '')); } });
+      extra.builds.forEach(function (b) { (b.ingredients || []).forEach(function (g) { if (g && g.inv_id === id && g.item) c.names.push(g.item); }); });
+      c.names = uniq(c.names);
+      return c;
+    }
+    function guessSec(t) { t = String(t || '').toLowerCase(); return /spark|brut|cava|prosecco|champagne|cr[eé]mant|p[eé]t|fizz/.test(t) ? 'Sparkling wine' : /ros[eé]/.test(t) ? 'Rosé' : /port|sauternes|ice ?wine|late harvest|dessert/.test(t) ? 'Dessert wine' : /riesling|chardonnay|sauvignon blanc|pinot (gris|grigio|blanc)|gr[uü]ner|albari|chenin|white|blanc\b|viognier|gew[uü]rz|muscadet|vermentino|sancerre|chablis/.test(t) ? 'White wine' : 'Red wine'; }
+    function paint() {
+      var row = rows.filter(function (r) { return r.id === sel.value; })[0]; if (!row) return;
+      var counted = row.counts, d = row.count_date;
+      var wines = I.items.filter(function (it) { return it.category === 'bev' && subOf(it) === 'wine'; });
+      var kept = [], gone = [];
+      wines.forEach(function (it) {
+        if (counted[it.id] != null && counted[it.id] !== '') return;
+        if (it.replaces || (it.created_at && String(it.created_at).slice(0, 10) > d)) kept.push(it); else gone.push(it);
+      });
+      gone.sort(function (a, b) { return showName(a).localeCompare(showName(b), undefined, { sensitivity: 'base' }); });
+      var have = {}; I.items.forEach(function (it) { have[it.id] = 1; });
+      var orphans = Object.keys(counted).filter(function (id) { return !have[id] && counted[id] != null && counted[id] !== ''; });
+      info.textContent = 'Checking against the ' + dayLabel(d) + ' beverage inventory: ' + wines.length + ' wines in the inventory now. ' +
+        (gone.length ? gone.length + (gone.length === 1 ? ' had no count and is' : ' had no count and are') + ' ticked to delete.' : 'Every wine had a count.') + (kept.length ? ' ' + kept.length + (kept.length === 1 ? ' is new and is' : ' are new and are') + ' left alone (a new vintage waiting, or added after the count).' : '') +
+        (orphans.length ? ' ' + orphans.length + ' counted item' + (orphans.length === 1 ? ' was' : 's were') + ' deleted since, and can be put back.' : ' Nothing counted in it has been deleted.');
+      delBox.innerHTML = '';
+      gone.forEach(function (it) {
+        var cb = h('input', { type: 'checkbox', 'data-id': it.id }); cb.checked = true; cb.addEventListener('change', btn);
+        delBox.appendChild(h('label', { cls: 'iv-cleanrow' }, [cb, h('span', null, [h('b', { text: showName(it) }), h('small', { text: [it.section, it.vendor, hasCost(it) ? money(+it.cost) : ''].filter(Boolean).join(' · ') })])]));
+      });
+      delBox.hidden = !gone.length;
+      resBox.innerHTML = '';
+      orphans.forEach(function (id) {
+        var c = clues(id), nm = c.names[0] || '';
+        var cb = h('input', { type: 'checkbox', 'data-oid': id }); cb.checked = true; cb.addEventListener('change', btn);
+        var name = h('input', { type: 'text', value: nm, placeholder: 'Name this wine (we couldn’t find its name)', 'aria-label': 'Name' });
+        var sec = h('select', { 'aria-label': 'Section' }, WSEC.concat(['Not a wine (other beverage)']).map(function (x) { return h('option', { value: x, text: x }); })); sec.value = guessSec(nm);
+        var vend = vendSuggest(h('input', { type: 'text', value: c.vendor, placeholder: 'Vendor', 'aria-label': 'Vendor' }));
+        name.addEventListener('input', btn);
+        var r = h('div', { cls: 'iv-resrow' }, [h('label', { cls: 'iv-rescheck' }, [cb, h('span', { text: 'Put back · counted ' + qty(+counted[id]) + ' on ' + shortDay(d) })]),
+          h('div', { cls: 'sc-row2' }, [lbl('Name', name), lbl('Section', sec)]), h('div', { cls: 'sc-row2' }, [lbl('Vendor', vend), h('p', { cls: 'sc-sub', text: (c.names.length > 1 ? 'Also called: ' + c.names.slice(1, 4).join(' · ') + '. ' : '') + (c.cost != null ? 'Last invoice cost ' + money(c.cost) + '.' : 'No invoice cost found.') })])]);
+        r._get = function () { return { on: cb.checked, id: id, name: name.value.trim(), sec: sec.value, vendor: vend.value.trim(), cost: c.cost, ml: c.ml }; };
+        resBox.appendChild(r);
+      });
+      resBox.hidden = !orphans.length;
+      btn();
+    }
+    function picks() { return { del: [].slice.call(delBox.querySelectorAll('input:checked')).map(function (x) { return x.getAttribute('data-id'); }), res: [].slice.call(resBox.children).map(function (r) { return r._get(); }).filter(function (x) { return x.on; }) }; }
+    function btn() {
+      var p = picks(), parts = [];
+      if (p.del.length) parts.push('delete ' + p.del.length); if (p.res.length) parts.push('put back ' + p.res.length);
+      go.disabled = !parts.length || p.res.some(function (x) { return !x.name; });
+      go.textContent = parts.length ? parts.join(', ').replace(/^./, function (x) { return x.toUpperCase(); }) : 'Nothing to change';
+      msg.textContent = p.res.some(function (x) { return !x.name; }) ? 'Give each wine you’re putting back a name (or untick it).' : '';
+    }
+    go.addEventListener('click', function () {
+      var p = picks(); if (!p.del.length && !p.res.length) return;
+      if (p.del.length && !confirm('Delete ' + p.del.length + ' wine' + (p.del.length === 1 ? '' : 's') + ' that weren’t counted? This can’t be undone.')) return;
+      go.disabled = true; msg.textContent = 'Saving…';
+      var back = p.res.map(function (x) {
+        var wine = x.sec !== 'Not a wine (other beverage)';
+        return { id: x.id, category: 'bev', section: wine ? x.sec : 'Specialty', name: x.name, unit: 'bottle', pack: x.ml ? x.ml + 'ml' : '750ml', vendor: x.vendor, par: null, cost: x.cost, sort: 0, active: true };
+      });
+      var jobs = [];
+      if (back.length) jobs.push(saveItems(back));
+      for (var i = 0; i < p.del.length; i += 100) jobs.push(sb().from('inventory_items').delete().in('id', p.del.slice(i, i + 100)).then(function (r) { if (r.error) throw r.error; }));
+      Promise.all(jobs).then(function () {
+        var del = {}; p.del.forEach(function (x) { del[x] = 1; });
+        I.items = I.items.filter(function (x) { return !del[x.id]; }).concat(back);
+        m.close(); render();
+        status([p.del.length ? 'Deleted ' + p.del.length + ' uncounted wine' + (p.del.length === 1 ? '' : 's') : '', back.length ? 'put back ' + back.length + ' (their counts are reconnected)' : ''].filter(Boolean).join(' and ') + '.', 'ok');
+      }, function (e) { go.disabled = false; msg.textContent = isPerm(e) ? 'Your role can’t change the inventory.' : 'Couldn’t save: ' + ((e && e.message) || 'check your connection') + '.'; });
+    });
+    sel.addEventListener('change', paint);
+    var m = modal('Check wines against the last inventory', [lbl('Inventory', sel), info,
+      h('h3', { cls: 'iv-vendgh', text: 'No count: delete' }), delBox,
+      h('h3', { cls: 'iv-vendgh', text: 'Counted, then deleted: put back' }), resBox, msg],
+      [h('span', { cls: 'sc-sp' }), h('button', { type: 'button', cls: 'ed-btn small', text: 'Cancel', on: { click: function () { m.close(); } } }), go]);
+    paint();
+  }
   function cleanupWines() {
     flush();
     var mon = h('input', { type: 'month', value: '2026-11', 'aria-label': 'Month' }), info = h('p', { cls: 'sc-sub' }), list = h('div', { cls: 'iv-cleanlist' });

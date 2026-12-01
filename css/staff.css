@@ -3912,3 +3912,6 @@ body.rp-open{overflow:hidden}
 .iv-needact{flex-wrap:nowrap}
 .iv-needact .iv-menusel{width:260px;min-width:0;padding:7px 10px;font-size:.88rem}
 @media (max-width:700px){.iv-needrow{flex-direction:column;align-items:stretch}.iv-needact{flex-wrap:wrap;justify-content:flex-start}.iv-needact .iv-menusel{width:100%}}
+.iv-restore{display:flex;flex-direction:column;gap:10px}
+.iv-resrow{border:1px solid #e3dccf;border-radius:8px;padding:10px 12px}
+.iv-rescheck{display:flex;gap:8px;align-items:center;font-weight:500;margin-bottom:6px}
