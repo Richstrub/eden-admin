@@ -3892,3 +3892,11 @@ body.rp-open{overflow:hidden}
 .iv-recbody{margin-top:10px}
 .iv-vendtools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 .iv-vendt td.iv-dim{color:#aaa}
+.iv-vendgh{font-size:.78rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#7a6f62;margin:18px 0 4px}
+.iv-vendt{margin-bottom:6px}
+.iv-vcatsel{font:inherit;font-size:.82rem;padding:4px 6px;border:1px solid #ddd3c5;border-radius:6px;background:#fff}
+.iv-vendt{table-layout:fixed;width:100%}
+.iv-vendt th:nth-child(1){width:24%}.iv-vendt th:nth-child(2){width:22%}.iv-vendt th:nth-child(3){width:8%}.iv-vendt th:nth-child(4){width:13%}.iv-vendt th:nth-child(5){width:12%}.iv-vendt th:nth-child(6){width:13%}.iv-vendt th:nth-child(7){width:8%}
+.iv-vendt td{overflow:hidden;text-overflow:ellipsis}
+.iv-vendnone{margin:2px 0 6px}
+@media (max-width:700px){.iv-vendt{table-layout:auto}.iv-vendt th:nth-child(2),.iv-vendt td:nth-child(2),.iv-vendt th:nth-child(4),.iv-vendt td:nth-child(4),.iv-vendt th:nth-child(5),.iv-vendt td:nth-child(5){display:none}}

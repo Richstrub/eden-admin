@@ -849,7 +849,12 @@
     return inp;
   }
   window.EdenVendSuggest = function (inp) { return vendSuggest(inp); };
-  function vendorList() { return uniq(I.items.map(function (x) { return x.vendor; }).concat((I.invoices || []).map(function (v) { return v.vendor; }), Object.keys(I.vendInfo || {}))).sort(function (a, b) { return a.localeCompare(b); }); }
+  // every vendor: on items, scanned invoices, prices typed in on the inventory sheet, and ones added on the Vendors card; A–Z
+  function vendorList() {
+    var typed = []; Object.keys(I.priceHist || {}).forEach(function (k) { (I.priceHist[k] || []).forEach(function (p) { if (p && p.vendor) typed.push(p.vendor); }); });
+    return uniq(I.items.map(function (x) { return x.vendor; }).concat((I.invoices || []).map(function (v) { return v.vendor; }), typed, Object.keys(I.vendInfo || {})).map(function (v) { return String(v || '').trim(); }))
+      .sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: 'base' }); });
+  }
   var RCV_UNITS = ['case', 'each', 'bottle', 'can', 'keg', 'lb', 'oz', 'kg', 'g', 'gal', 'qt', 'box', 'bag', 'pack', 'dozen', 'bunch', 'flat', 'tray', 'sleeve', 'roll'];
   function priceDialog(it) {
     var cu = it.unit || 'each', lp = lastPrice(it);
@@ -2375,6 +2380,20 @@
     if (!I.vendCol) return Promise.reject({ missing: true });
     return sb().from('inventory_settings').update({ vendors: next, updated_at: new Date().toISOString() }).eq('id', 1).then(function (r) { if (r.error) throw r.error; I.vendInfo = next; });
   }
+  var VCATS = [['bev', 'Beverages'], ['food', 'Food'], ['paper', 'Dry goods'], ['other', 'Other']];
+  // a vendor's category: the one you picked, else what most of its items are (items it's set on, then items it's priced on), else Other
+  function vendCat(v) {
+    var set = ((I.vendInfo || {})[v] || {}).cat; if (set) return set;
+    var n = { food: 0, paper: 0, bev: 0 };
+    I.items.forEach(function (it) { if (it.vendor === v && n[it.category] != null) n[it.category] += 2; });
+    Object.keys(I.priceHist || {}).forEach(function (id) { if ((I.priceHist[id] || []).some(function (p) { return p && p.vendor === v; })) { var it = I.items.filter(function (x) { return x.id === id; })[0]; if (it && n[it.category] != null) n[it.category]++; } });
+    var best = 'other', bn = 0; ['bev', 'food', 'paper'].forEach(function (k) { if (n[k] > bn) { bn = n[k]; best = k; } });
+    return best;
+  }
+  function setVendCat(v, cat) {
+    var next = Object.assign({}, I.vendInfo || {}); next[v] = Object.assign({}, next[v] || {}, { cat: cat });
+    return saveVendInfo(next);
+  }
   function vendStats(v) {
     var d90 = iso(new Date(Date.now() - 90 * 864e5)), invs = (I.invoices || []).filter(function (x) { return x.vendor === v; });
     return { items: I.items.filter(function (it) { return it.vendor === v; }).length, invs: invs.length, last: invs.reduce(function (a, x) { return x.invoice_date > a ? x.invoice_date : a; }, ''),
@@ -2390,26 +2409,40 @@
       list.length > 1 ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Combine vendors…', on: { click: function () { combineDialog(null); } } }) : null,
       I.vendCol ? null : h('span', { cls: 'sc-sub', text: 'To save contact details, run supabase/inventory-vendors.sql in Supabase once. Renaming and combining work now.' })
     ]));
-    body.appendChild(list.length ? h('table', { cls: 'iv-mini iv-vendt' }, [h('thead', null, h('tr', null, [h('th', { text: 'Vendor' }), h('th', { text: 'Contact' }), h('th', { cls: 'r', text: 'Items' }), h('th', { text: 'Last invoice' }), h('th', { cls: 'r', text: '90-day spend' }), h('th')])),
-      h('tbody', null, list.map(function (v) {
-        var st = vendStats(v), inf = (I.vendInfo || {})[v] || {};
-        var contact = [inf.rep, inf.phone, inf.email].filter(Boolean).join(' · ');
-        return h('tr', null, [h('td', null, h('button', { type: 'button', cls: 'iv-pastlink', text: v, on: { click: function () { vendorDialog(v); } } })), h('td', { cls: contact ? '' : 'iv-dim', text: contact || '—' }), h('td', { cls: 'r', text: String(st.items) }),
-          h('td', { text: st.last ? shortDay(st.last) : '—' }), h('td', { cls: 'r', text: st.spend ? money(st.spend) : '—' }), h('td', { cls: 'r' }, h('button', { type: 'button', cls: 'ed-btn small', text: 'Edit', on: { click: function () { vendorDialog(v); } } }))]);
-      }))]) : h('p', { cls: 'sc-sub', text: 'No vendors yet. Add one, or set a vendor on an item.' }));
+    if (!list.length) body.appendChild(h('p', { cls: 'sc-sub', text: 'No vendors yet. Add one, or set a vendor on an item.' }));
+    VCATS.forEach(function (vc) {
+      var group = list.filter(function (v) { return vendCat(v) === vc[0]; });
+      body.appendChild(h('h3', { cls: 'iv-vendgh', text: vc[1] + ' · ' + group.length }));
+      if (!group.length) { body.appendChild(h('p', { cls: 'sc-sub iv-vendnone', text: 'No ' + vc[1].toLowerCase() + ' vendors yet. Move one here with its Category menu.' })); return; }
+      body.appendChild(h('table', { cls: 'iv-mini iv-vendt' }, [h('thead', null, h('tr', null, [h('th', { text: 'Vendor' }), h('th', { text: 'Contact' }), h('th', { cls: 'r', text: 'Items' }), h('th', { text: 'Last invoice' }), h('th', { cls: 'r', text: '90-day spend' }), h('th', { text: 'Category' }), h('th')])),
+        h('tbody', null, group.map(function (v) {
+          var st = vendStats(v), inf = (I.vendInfo || {})[v] || {};
+          var contact = [inf.rep, inf.phone, inf.email].filter(Boolean).join(' · ');
+          var sel = h('select', { cls: 'iv-vcatsel', 'aria-label': 'Category for ' + v }, VCATS.map(function (x) { return h('option', { value: x[0], text: x[1] }); }));
+          sel.value = vc[0];
+          sel.addEventListener('change', function () {
+            if (!I.vendCol) { sel.value = vc[0]; status('To move vendors between categories, run supabase/inventory-vendors.sql in Supabase once.', 'err'); return; }
+            status('Saving…', 'dirty');
+            setVendCat(v, sel.value).then(function () { render(); status(v + ' moved to ' + VCATS.filter(function (x) { return x[0] === sel.value; })[0][1] + '.', 'ok'); }, function (e) { sel.value = vc[0]; status(isPerm(e) ? 'Your role can’t change vendors.' : 'Couldn’t save that.', 'err'); });
+          });
+          return h('tr', null, [h('td', null, h('button', { type: 'button', cls: 'iv-pastlink', text: v, on: { click: function () { vendorDialog(v); } } })), h('td', { cls: contact ? '' : 'iv-dim', text: contact || '—' }), h('td', { cls: 'r', text: String(st.items) }),
+            h('td', { text: st.last ? shortDay(st.last) : '—' }), h('td', { cls: 'r', text: st.spend ? money(st.spend) : '—' }), h('td', null, sel), h('td', { cls: 'r' }, h('button', { type: 'button', cls: 'ed-btn small', text: 'Edit', on: { click: function () { vendorDialog(v); } } }))]);
+        }))]));
+    });
     return h('div', { cls: 'iv-card iv-reccard iv-vendcard', id: 'ivVendors' }, [
-      h('div', { cls: 'iv-card-h iv-fold', on: { click: flip } }, [h('div', null, [h('b', { text: 'Vendors · ' + list.length }), h('span', { text: 'Rename, combine or add vendors, and keep each one’s rep, phone, ordering days and account number' })]), tog]),
+      h('div', { cls: 'iv-card-h iv-fold', on: { click: flip } }, [h('div', null, [h('b', { text: 'Vendors · ' + list.length }), h('span', { text: VCATS.map(function (x) { var n = list.filter(function (v) { return vendCat(v) === x[0]; }).length; return n ? n + ' ' + x[1].toLowerCase() : ''; }).filter(Boolean).join(' · ') + '. Rename, combine, add or move vendors, and keep their contact details' })]), tog]),
       body
     ]);
   }
   function vendorDialog(name) {
     var inf = name ? Object.assign({}, (I.vendInfo || {})[name] || {}) : {}, st = name ? vendStats(name) : null;
     var nameIn = h('input', { type: 'text', value: name || '', placeholder: 'e.g. Sysco' }), msg = h('p', { cls: 'sc-msg', role: 'status' });
+    var catSel = h('select', null, VCATS.map(function (x) { return h('option', { value: x[0], text: x[1] }); })); catSel.value = name ? vendCat(name) : (I.cat && I.page === 'cat' ? I.cat : 'food');
     var f = {}; VFIELDS.forEach(function (x) { f[x[0]] = x[0] === 'notes' ? h('textarea', { rows: '3' }) : h('input', { type: x[0] === 'email' ? 'email' : x[0] === 'phone' ? 'tel' : 'text', value: inf[x[0]] || '' }); if (x[0] === 'notes') f.notes.value = inf.notes || ''; });
     var rows = [];
     for (var i = 0; i < VFIELDS.length - 1; i += 2) rows.push(h('div', { cls: 'sc-row2' }, [lbl(VFIELDS[i][1], f[VFIELDS[i][0]]), VFIELDS[i + 1] && VFIELDS[i + 1][0] !== 'notes' ? lbl(VFIELDS[i + 1][1], f[VFIELDS[i + 1][0]]) : null]));
     if (VFIELDS.length % 2 === 0) rows.push(lbl(VFIELDS[VFIELDS.length - 2][1], f[VFIELDS[VFIELDS.length - 2][0]]));
-    var kids = [lbl('Vendor name', nameIn),
+    var kids = [h('div', { cls: 'sc-row2' }, [lbl('Vendor name', nameIn), I.vendCol ? lbl('Category', catSel) : null]),
       st ? h('p', { cls: 'sc-sub', text: st.items + ' item' + (st.items === 1 ? '' : 's') + ' · ' + st.invs + ' scanned invoice' + (st.invs === 1 ? '' : 's') + (st.last ? ' · last ' + dayLabel(st.last) : '') + '. Changing the name changes it on every item, invoice and price.' }) : null]
       .concat(I.vendCol ? rows.concat([lbl('Notes', f.notes)]) : [h('p', { cls: 'sc-sub', text: 'Run supabase/inventory-vendors.sql in Supabase once to keep contact details here.' })], [msg]);
     var foot = [name ? h('button', { type: 'button', cls: 'ed-btn small danger', text: 'Remove vendor', on: { click: removeV } }) : null, h('span', { cls: 'sc-sp' }),
@@ -2426,7 +2459,7 @@
       var clash = vendorList().filter(function (v) { return v !== name && normS(v) === normS(nn); })[0];
       if (clash && !confirm('“' + clash + '” is already a vendor. Combine “' + (name || nn) + '” into it?')) return;
       if (clash) nn = clash;
-      var info = {}; if (I.vendCol) VFIELDS.forEach(function (x) { var v = String(f[x[0]].value || '').trim(); if (v) info[x[0]] = v; });
+      var info = {}; if (I.vendCol) { VFIELDS.forEach(function (x) { var v = String(f[x[0]].value || '').trim(); if (v) info[x[0]] = v; }); info.cat = catSel.value; }
       var next = Object.assign({}, I.vendInfo || {});
       if (name && name !== nn) delete next[name];
       next[nn] = Object.assign({}, clash ? next[nn] || {} : {}, info);
