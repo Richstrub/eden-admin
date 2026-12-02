@@ -837,7 +837,14 @@
     }
     function mark() { if (!pop) return; [].forEach.call(pop.querySelectorAll('.iv-sp-o'), function (b) { var on = +b.getAttribute('data-i') === at; b.classList.toggle('on', on); if (on) b.scrollIntoView({ block: 'nearest' }); }); }
     function pick(v) { inp.value = v; close(); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); close(); }
-    inp.addEventListener('focus', paint);
+    inp.addEventListener('focus', function () { if (inp._was == null) inp._was = inp.value; paint(); });
+    inp.addEventListener('change', function (e) {
+      var v = inp.value.trim();
+      if (!v || normS(v) === normS(inp._was || '') || vendorExists(v)) { inp._was = inp.value; return; }
+      if (confirmNewVendor(v)) { inp._was = inp.value; return; }
+      e.stopImmediatePropagation(); inp.value = inp._was || ''; inp.dispatchEvent(new Event('input', { bubbles: true }));
+      setTimeout(function () { inp.focus(); }, 0);
+    }, true);
     inp.addEventListener('input', function (e) { if (e.isTrusted !== false) paint(); });
     inp.addEventListener('blur', function () { setTimeout(close, 150); });
     inp.addEventListener('keydown', function (e) {
@@ -850,6 +857,29 @@
     return inp;
   }
   window.EdenVendSuggest = function (inp) { return vendSuggest(inp); };
+  // a vendor name that isn't one of yours yet: ask before it goes in (and point out a close match, in case it's a typo)
+  function vendorExists(v) { var k = normS(v); return !k || vendorList().some(function (x) { return normS(x) === k; }); }
+  function closeVendor(v) {
+    var k = normS(v), lk = looseVendor(v), best = null, bd = 99;
+    vendorList().forEach(function (x) {
+      var xk = normS(x); if (!xk) return;
+      var d = (looseVendor(x) === lk || xk.indexOf(k) === 0 || k.indexOf(xk) === 0) ? 0 : lev(xk, k);
+      if (d < bd) { bd = d; best = x; }
+    });
+    return bd <= Math.max(2, Math.floor(k.length / 5)) ? best : null;
+  }
+  function lev(a, b) {
+    if (Math.abs(a.length - b.length) > 3) return 99;
+    var prev = [], i, j; for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) { var cur = [i]; for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+    return prev[b.length];
+  }
+  function confirmNewVendor(v) {
+    v = String(v || '').trim(); if (!v || vendorExists(v)) return true;
+    var near = closeVendor(v);
+    return window.confirm('“' + v + '” isn’t one of your vendors yet.' + (near ? '\n\nDid you mean “' + near + '”?' : '') + '\n\nAdd “' + v + '” as a new vendor?' + (near ? ' (Cancel to go back and pick “' + near + '”.)' : ''));
+  }
+  window.EdenConfirmNewVendor = confirmNewVendor;
   // every vendor: on items, scanned invoices, prices typed in on the inventory sheet, and ones added on the Vendors card; A–Z
   function vendorList() {
     var typed = []; Object.keys(I.priceHist || {}).forEach(function (k) { (I.priceHist[k] || []).forEach(function (p) { if (p && p.vendor) typed.push(p.vendor); }); });
@@ -929,9 +959,10 @@
       extra: [{ key: '__new', special: true, add: true, label: '+ New vendor…' }, { key: '__combine', special: true, add: true, label: 'Combine two vendors…' }].concat(it.vendor ? [{ key: '__none', special: true, label: 'No vendor' }] : []),
       addNew: function (t) { return '+ Add “' + t + '” as a new vendor'; },
       onPick: function (x) {
-        if (x.key === '__new') { var n = window.prompt('Name of the new vendor:'); if (n && n.trim()) setV(n); return; }
+        if (x.key === '__new') { var n = window.prompt('Name of the new vendor:'); if (n && n.trim() && confirmNewVendor(n)) setV(n); return; }
         if (x.key === '__none') { setV(''); return; }
         if (x.key === '__combine') { var g = dupVendors().filter(function (gr) { return gr.indexOf(it.vendor) !== -1; })[0]; combineDialog(g || (it.vendor ? [it.vendor] : null)); return; }
+        if (x.add && !confirmNewVendor(x.text)) return;
         setV(x.add ? x.text : x.key);
       } });
     return inp;

@@ -762,6 +762,7 @@
     function apply() {
       var vendor = f.vendor.value.trim();
       if (!vendor) { msg.className = 'sc-msg err'; msg.textContent = 'Type who the invoice is from, so the lines can be remembered.'; f.vendor.focus(); return; }
+      if (window.EdenConfirmNewVendor && !window.EdenConfirmNewVendor(vendor)) { f.vendor.focus(); f.vendor.select && f.vendor.select(); return; }
       var use = inv.lines.filter(function (L) { return L.use && L.item; });
       var bad = use.filter(function (L) { var c = L.costOver != null ? L.costOver : newCost(L); return c == null || !isFinite(c); });
       if (bad.length) { msg.className = 'sc-msg err'; msg.textContent = 'Fix the cost on: ' + bad.map(function (L) { return L.description; }).join(', '); return; }
