@@ -650,7 +650,7 @@
   function unitChoices(it) {
     var g = it.category === 'bev' ? subOf(it) : it.category;
     if (g === 'wine' || g === 'liquor') return { bottles: true, groups: [['Bottles', BOTTLE_ML.map(function (ml) { return ['bottle@' + ml, mlLabel(ml) + ' bottle']; })], ['Other', [['case', 'case'], ['each', 'each']].concat(g === 'wine' ? [['keg', 'keg']] : [])]] };
-    if (g === 'beer') return { groups: [['Beer', [['can', 'can'], ['bottle', 'bottle'], ['keg', 'keg'], ['case', 'case'], ['each', 'each']]]] };
+    if (g === 'beer') return { kegs: true, groups: [['Beer', [['can', 'can'], ['bottle', 'bottle'], ['keg@5.16', 'keg (5.16 gal)'], ['keg', 'keg, other size'], ['case', 'case'], ['each', 'each']]]] };
     if (g === 'na' && isBrew(it)) return { groups: [['By weight', [['lb', 'lb'], ['oz', 'oz'], ['g', 'g'], ['kg', 'kg']]], ['Other', [['bag', 'bag'], ['box', 'box'], ['each', 'each']]]] };
     if (g === 'na') return { groups: [['', [['each', 'each'], ['can', 'can'], ['bottle', 'bottle'], ['case', 'case'], ['gal', 'gal'], ['qt', 'qt']]]] };
     if (g === 'food') return { groups: [['By weight', [['lb', 'lb'], ['1/4 lb', '1/4 lb'], ['1/2 lb', '1/2 lb'], ['oz', 'oz'], ['kg', 'kg'], ['g', 'g']]], ['By count', [['each', 'each'], ['case', 'case'], ['dozen', 'dozen'], ['bunch', 'bunch']]], ['By volume', [['gal', 'gal'], ['qt', 'qt'], ['pt', 'pt']]]] };
@@ -658,7 +658,7 @@
   }
   function unitSelect(it) {
     var ch = unitChoices(it), u = it.unit || '';
-    var cur = ch.bottles && /^(bottle|btl|bottles)$/i.test(u) ? 'bottle@' + (packMl(it) || 750) : u;
+    var cur = ch.bottles && /^(bottle|btl|bottles)$/i.test(u) ? 'bottle@' + (packMl(it) || 750) : ch.kegs && /^keg$/i.test(u) && /\b5\.16\s*gal/i.test(it.pack || '') ? 'keg@5.16' : u;
     var sel = h('select', { cls: 'iv-unitsel', 'aria-label': 'Counted in: ' + showName(it), title: 'What it’s counted in' });
     if (!u) sel.appendChild(h('option', { value: '', text: 'Pick a unit…' }));
     var have = {};
@@ -668,7 +668,8 @@
     sel.addEventListener('change', function () {
       var v = sel.value; if (!v || v === cur) return;
       var old = { unit: it.unit, pack: it.pack, cost: it.cost, par: it.par }, said = '';
-      var nu = v.indexOf('bottle@') === 0 ? 'bottle' : v;
+      var nu = v.indexOf('bottle@') === 0 ? 'bottle' : v === 'keg@5.16' ? 'keg' : v;
+      if (v === 'keg@5.16') { var kp = String(it.pack || '').replace(/\b\d+(?:\.\d+)?\s*(gal|gallons?)\b/i, '').replace(/[⅙½¼]\s*keg|1\/[246]\s*(bbl|barrel|keg)?|sixtel|half\s*barrel/ig, '').trim(); it.pack = '5.16 gal' + (kp ? ' ' + kp : ''); }
       if (v.indexOf('bottle@') === 0) {
         var ml = +v.slice(7), lab = ml >= 1000 ? (ml / 1000) + 'L' : ml + 'ml', pk = String(it.pack || '');
         it.pack = /(\d+(?:\.\d+)?)\s*(ml|l|lt|ltr|liter|litre)\b/i.test(pk) ? pk.replace(/(\d+(?:\.\d+)?)\s*(ml|l|lt|ltr|liter|litre)\b/i, lab) : (pk ? lab + ' ' + pk : lab);
@@ -682,7 +683,7 @@
       } else if (old.unit && old.unit !== nu && hasCost(it) && v.indexOf('bottle@') !== 0) said = ' Check the cost: it’s still ' + money(+it.cost) + ', now per ' + nu + '.';
       it.unit = nu;
       status('Saving…', 'dirty');
-      saveItems([it]).then(function () { status('Counted in ' + (v.indexOf('bottle@') === 0 ? mlLabel(+v.slice(7)) + ' bottles' : nu) + '.' + said, 'ok'); }, function (e) { Object.assign(it, old); render(); saveErr(e); });
+      saveItems([it]).then(function () { status('Counted in ' + (v.indexOf('bottle@') === 0 ? mlLabel(+v.slice(7)) + ' bottles' : v === 'keg@5.16' ? 'kegs (5.16 gal)' : nu) + '.' + said, 'ok'); }, function (e) { Object.assign(it, old); render(); saveErr(e); });
       var sc = document.scrollingElement, y = sc ? sc.scrollTop : 0; render(); if (sc) sc.scrollTop = y;
     });
     return sel;

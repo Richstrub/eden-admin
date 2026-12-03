@@ -24,7 +24,7 @@
     if (/magnum/.test(t)) return 1500;
     return 750;
   }
-  function kegOz(it) { var t = String(it.pack || '').toLowerCase(); return /1\/2|half/.test(t) ? 1984 : /1\/4|quarter|pony/.test(t) ? 992 : /50\s*l/.test(t) ? 1690 : /20\s*l/.test(t) ? 676 : S.keg_oz; }
+  function kegOz(it) { var t = String(it.pack || '').toLowerCase(), g = t.match(/(\d+(?:\.\d+)?)\s*(gal|gallon)/); if (g && +g[1] > 0) return +g[1] * 128; return /1\/2|half/.test(t) ? 1984 : /1\/4|quarter|pony/.test(t) ? 992 : /50\s*l/.test(t) ? 1690 : /20\s*l/.test(t) ? 676 : S.keg_oz; }
   // the cost of one bottle / can / keg, from the item's cost per counting unit
   function oneCost(it) {
     if (it.cost == null || it.cost === '') return null;
