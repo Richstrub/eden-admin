@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var W = { api: null, data: null, loaded: false, loading: false, missing: false, local: false, view: 'rec', saveT: null, q: '', invTick: {}, editKey: null, showDone: false, rq: '', rf: 'todo', openId: null, ddq: '', recEdit: null, addId: null, addDraft: null };
+  var W = { api: null, data: null, loaded: false, loading: false, missing: false, local: false, view: 'rec', saveT: null, q: '', invTick: {}, editKey: null, showDone: false, rq: '', rf: 'todo', openId: null, ddq: '', recEdit: null, addId: null, addDraft: null, facts: null, detTick: {} };
   var LS = 'eden-wine-match';
 
   /* ---------- matching ---------- */
@@ -294,6 +294,8 @@
     var wrap = h('div', { cls: 'iv-in wm' }); el.appendChild(wrap);
     if (!W.loaded) { wrap.appendChild(h('p', { cls: 'sc-empty', text: 'Loading…' })); return; }
     var B = build(), sq = W.data.square;
+    W._B = B; loadFacts();
+    if (W.view === 'details') { drawDetails(wrap); window.scrollTo(0, keepY); return; }
     if (W.view === 'rec') { drawRec(wrap, B); window.scrollTo(0, keepY); return; }
     wrap.appendChild(h('p', { cls: 'wm-backrec' }, h('button', { type: 'button', cls: 'wm-fix', text: '← Back to the wine reconciliation', on: { click: function () { W.view = 'rec'; draw(); } } })));
     var file = h('input', { type: 'file', accept: '.xlsx,.xls,.csv', hidden: true, on: { change: function () { if (file.files[0]) importSquare(file.files[0]); file.value = ''; } } });
@@ -635,6 +637,101 @@
       h('div', { cls: 'wm-segs' }, STEPS.map(function (s) { return h('span', { cls: 'wm-seg' + (x.done[s[0]] ? ' on' : '') + (s[0] === 'square' || s[0] === 'bin' ? ' later' : '') }); })),
       h('small', { text: x.n === 4 ? 'Done' : x.n + ' of 4' })]);
   }
+  /* ---------- wine details: grape, appellation, country and section (style) ----------
+   * data/wine-facts.json holds checked corrections for wines on the list ("menu", by exact name) and details for wines
+   * that aren't on it ("more"). "Check wine details" lists the corrections to apply; "Add to the wine list" starts from
+   * the closest known wine, or from what the name says (grape and region words). */
+  function loadFacts() {
+    if (W.facts || W.factsLoading) return;
+    W.factsLoading = true;
+    fetch('data/wine-facts.json?v=20261204a').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { W.facts = j || { menu: [], more: [] }; W.factsLoading = false; draw(); }, function () { W.facts = { menu: [], more: [] }; W.factsLoading = false; });
+  }
+  // every wine on the menu with all its fields (menuList keeps only names and prices)
+  function menuWines() {
+    var C = window.EdenCosting, out = [];
+    ((W.api.menu() || {}).tabs || []).forEach(function (t) {
+      if (!C || C.kindOf({ tab: t.id, tabLabel: t.label || '', group: '' }) !== 'wine') return;
+      (t.groups || []).forEach(function (g) { (g.items || []).forEach(function (it) { if (it && it.name) out.push({ tab: t.id, gid: g.id, section: g.title || '', it: it }); }); });
+    });
+    return out;
+  }
+  var GRAPE_WORDS = [['cabernet franc', 'Cabernet Franc'], ['cab franc', 'Cabernet Franc'], ['cabernet sauvignon', 'Cabernet Sauvignon'], ['cab sauv', 'Cabernet Sauvignon'], ['pinot noir', 'Pinot Noir'], ['pinot gris', 'Pinot Gris'], ['pinot grigio', 'Pinot Gris'], ['pinot blanc', 'Pinot Blanc'], ['pinot bianco', 'Pinot Blanc'], ['weissburgunder', 'Pinot Blanc'], ['sauvignon blanc', 'Sauvignon Blanc'], ['sauv blanc', 'Sauvignon Blanc'], ['chardonnay', 'Chardonnay'], ['riesling', 'Riesling'], ['gewurztraminer', 'Gewürztraminer'], ['gruner', 'Grüner Veltliner'], ['chenin', 'Chenin Blanc'], ['viognier', 'Viognier'], ['merlot', 'Merlot'], ['syrah', 'Syrah'], ['shiraz', 'Syrah'], ['malbec', 'Malbec'], ['zinfandel', 'Zinfandel'], ['blaufrankisch', 'Blaufränkisch'], ['lemberger', 'Blaufränkisch'], ['gamay', 'Gamay'], ['nebbiolo', 'Nebbiolo'], ['barolo', 'Nebbiolo'], ['barbaresco', 'Nebbiolo'], ['barbera', 'Barbera'], ['sangiovese', 'Sangiovese'], ['chianti', 'Sangiovese'], ['montepulciano', 'Montepulciano'], ['tempranillo', 'Tempranillo'], ['garnacha', 'Garnacha'], ['grenache', 'Grenache'], ['saperavi', 'Saperavi'], ['rkatsiteli', 'Rkatsiteli'], ['vidal', 'Vidal Blanc'], ['vermentino', 'Vermentino'], ['friulano', 'Friulano'], ['ribolla', 'Ribolla Gialla'], ['albarino', 'Albariño'], ['catawba', 'Catawba'], ['la crescent', 'La Crescent'], ['aligote', 'Aligoté'], ['sancerre', 'Sauvignon Blanc'], ['chablis', 'Chardonnay'], ['champagne', 'Champagne Blend'], ['bordeaux', 'Bordeaux Blend'], ['meritage', 'Red Blend'], ['port', 'Port'], ['lambrusco', 'Lambrusco']];
+  var PLACE_WORDS = [['seneca lake', 'Seneca Lake, New York', 'United States'], ['cayuga lake', 'Cayuga Lake, New York', 'United States'], ['keuka', 'Finger Lakes, New York', 'United States'], ['finger lakes', 'Finger Lakes, New York', 'United States'], ['north fork', 'North Fork of Long Island, New York', 'United States'], ['hamptons', 'The Hamptons, New York', 'United States'], ['long island', 'Long Island, New York', 'United States'], ['hudson', 'Hudson River Region, New York', 'United States'], ['napa', 'Napa Valley, California', 'United States'], ['sonoma', 'Sonoma County, California', 'United States'], ['russian river', 'Russian River Valley, California', 'United States'], ['dry creek', 'Dry Creek Valley, California', 'United States'], ['willamette', 'Willamette Valley, Oregon', 'United States'], ['wahluke', 'Wahluke Slope, Washington', 'United States'], ['champagne', 'Champagne, France', 'France'], ['bordeaux', 'Bordeaux, France', 'France'], ['pauillac', 'Bordeaux, France', 'France'], ['margaux', 'Bordeaux, France', 'France'], ['saint estephe', 'Bordeaux, France', 'France'], ['saint julien', 'Bordeaux, France', 'France'], ['pomerol', 'Bordeaux, France', 'France'], ['burgundy', 'Burgundy, France', 'France'], ['bourgogne', 'Burgundy, France', 'France'], ['pommard', 'Burgundy, France', 'France'], ['sancerre', 'Sancerre, Loire, France', 'France'], ['chinon', 'Loire, France', 'France'], ['vouvray', 'Loire, France', 'France'], ['rhone', 'Rhône, France', 'France'], ['beaujolais', 'Beaujolais, France', 'France'], ['rioja', 'Rioja, Spain', 'Spain'], ['priorat', 'Priorat, Catalonia, Spain', 'Spain'], ['txakolina', 'País Vasco, Spain', 'Spain'], ['navarra', 'Navarra, Spain', 'Spain'], ['mosel', 'Mosel, Germany', 'Germany'], ['piedmont', 'Piedmont, Italy', 'Italy'], ['langhe', 'Piedmont, Italy', 'Italy'], ['barolo', 'Piedmont, Italy', 'Italy'], ['tuscany', 'Tuscany, Italy', 'Italy'], ['toscana', 'Tuscany, Italy', 'Italy'], ['chianti', 'Tuscany, Italy', 'Italy'], ['etna', 'Sicily, Italy', 'Italy'], ['sicily', 'Sicily, Italy', 'Italy'], ['abruzzo', 'Abruzzo, Italy', 'Italy'], ['mendoza', 'Mendoza, Argentina', 'Argentina'], ['marlborough', 'Marlborough, New Zealand', 'New Zealand'], ['adelaide', 'Adelaide Hills, South Australia, Australia', 'Australia'], ['porto', 'Porto and Douro, Portugal', 'Portugal']];
+  // what to suggest for a wine that isn't on the list: the closest known wine, else what its name says
+  function suggestDetails(name) {
+    var B = W._B, best = null;
+    function consider(n, d) { if (!B) return; var sc = B.score(name, n); if (sc >= 0.6 && (!best || sc > best.sc)) best = { sc: sc, n: n, d: d }; }
+    ((W.facts && W.facts.more) || []).forEach(function (f) { consider(f.n, { grape: f.g, appellation: f.a, country: f.c, section: f.s, check: f.check }); });
+    menuWines().forEach(function (w) { consider(w.it.name, { grape: w.it.grape, appellation: w.it.appellation, country: w.it.country, section: w.section }); });
+    if (best) return Object.assign({ from: best.n }, best.d);
+    var t = ' ' + norm(name) + ' ', d = { from: '' };
+    GRAPE_WORDS.some(function (g) { if (t.indexOf(' ' + g[0] + ' ') >= 0) { d.grape = g[1]; return true; } return false; });
+    PLACE_WORDS.some(function (p) { if (t.indexOf(' ' + p[0] + ' ') >= 0) { d.appellation = p[1]; d.country = p[2]; return true; } return false; });
+    return d;
+  }
+  // corrections waiting on the menu: one line per field that differs
+  function detailChanges() {
+    var secs = wineSections(), by = {};
+    menuWines().forEach(function (w) { by[w.it.name] = w; });
+    var out = [];
+    ((W.facts && W.facts.menu) || []).forEach(function (f) {
+      var w = by[f.n]; if (!w) return;
+      var ch = [];
+      [['g', 'grape', 'Grape'], ['a', 'appellation', 'Appellation'], ['c', 'country', 'Country']].forEach(function (k) {
+        if (f[k[0]] != null && String(w.it[k[1]] || '') !== f[k[0]]) ch.push({ key: k[1], label: k[2], from: w.it[k[1]] || '', to: f[k[0]] });
+      });
+      if (f.s && norm(w.section) !== norm(f.s)) { var to = secs.filter(function (x) { return norm(x.title) === norm(f.s); })[0]; if (to) ch.push({ key: 'section', label: 'Section', from: w.section, to: to.title, gid: to.gid }); }
+      if (ch.length || f.note) out.push({ w: w, f: f, ch: ch, id: f.n });
+    });
+    return out;
+  }
+  function detTicked(x) { var t = W.detTick[x.id]; return t == null ? !x.f.check && x.ch.length > 0 : t; }
+  function applyDetails(list) {
+    if (!W.api.canEditMenu()) { W.api.status('Your role can’t change the menu. Ask a manager to apply these.', 'err'); return; }
+    var i = 0, done = 0;
+    (function next() {
+      if (i >= list.length) { W.api.status(done + ' wine' + (done === 1 ? '' : 's') + ' updated on the wine list.', done === list.length ? 'ok' : 'err'); draw(); return; }
+      var x = list[i++], set = {}, toGid = null;
+      x.ch.forEach(function (c) { if (c.key === 'section') toGid = c.gid; else set[c.key] = c.to; });
+      W.api.status('Updating ' + i + ' of ' + list.length + '…');
+      W.api.updateMenuItem({ tab: x.w.tab, name: x.w.it.name, desc: x.w.it.desc || '', set: set, toGid: toGid }).then(function (ok) { if (ok) { done++; delete W.detTick[x.id]; } next(); }, next);
+    })();
+  }
+  function drawDetails(wrap) {
+    var h = W.api.h;
+    wrap.appendChild(h('div', { cls: 'iv-titlebar' }, [
+      h('div', null, [h('p', { cls: 'sc-eyebrow' }, h('button', { type: 'button', cls: 'wm-fix', text: '← Wine reconciliation', on: { click: function () { W.view = 'rec'; draw(); } } })), h('h1', { cls: 'sc-week', text: 'Check wine details' })])]));
+    if (!W.facts) { wrap.appendChild(h('p', { cls: 'sc-empty', text: 'Loading…' })); loadFacts(); return; }
+    var all = detailChanges(), fix = all.filter(function (x) { return x.ch.length; }), notes = all.filter(function (x) { return !x.ch.length; });
+    var tick = fix.filter(detTicked);
+    wrap.appendChild(h('p', { cls: 'iv-hint wm-lead', text: 'Every wine on the list was checked for its grape, appellation (region), country and section. These are the ones that look wrong or out of date. Ticked rows are applied to the wine list, live on the website. Rows marked “check the label” are unticked: confirm them first.' }));
+    if (!fix.length && !notes.length) { wrap.appendChild(h('p', { cls: 'sc-empty', text: 'Every wine’s grape, appellation, country and section look right.' })); return; }
+    wrap.appendChild(h('div', { cls: 'iv-bar' }, [
+      h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Apply ' + tick.length + ' ticked to the wine list', disabled: tick.length ? null : true, on: { click: function () {
+        var t = fix.filter(detTicked); if (!t.length) return;
+        if (!window.confirm('Update ' + t.length + ' wine' + (t.length === 1 ? '' : 's') + ' on the wine list? It’s published to the website.')) return;
+        applyDetails(t);
+      } } }),
+      h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Tick all', on: { click: function () { fix.forEach(function (x) { W.detTick[x.id] = true; }); draw(); } } }),
+      h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Untick all', on: { click: function () { fix.forEach(function (x) { W.detTick[x.id] = false; }); draw(); } } }),
+      h('span', { cls: 'iv-hint', text: fix.length + (fix.length === 1 ? ' wine' : ' wines') + ' to correct · ' + notes.length + (notes.length === 1 ? ' name' : ' names') + ' to look at' })]));
+    if (fix.length) wrap.appendChild(h('div', { cls: 'iv-scroll' }, h('table', { cls: 'iv-mini wm-table' }, [
+      h('thead', null, h('tr', null, [h('th', { text: '' }), h('th', { text: 'Wine on the list' }), h('th', { text: 'Now' }), h('th', { text: 'Change to' })])),
+      h('tbody', null, fix.map(function (x) {
+        var cb = h('input', { type: 'checkbox', 'aria-label': 'Apply to ' + x.w.it.name }); cb.checked = detTicked(x);
+        cb.addEventListener('change', function () { W.detTick[x.id] = cb.checked; draw(); });
+        return h('tr', null, [h('td', null, cb),
+          h('td', null, [h('b', { text: x.w.it.name }), h('small', { text: x.w.section }), x.f.check ? h('small', { cls: 'iv-warn', text: 'Check the label' }) : null, x.f.note ? h('small', { text: x.f.note }) : null, x.f.why ? h('small', { text: x.f.why }) : null]),
+          h('td', null, x.ch.map(function (c) { return h('div', { cls: 'wm-detl' }, [h('small', { text: c.label }), h('span', { cls: 'wm-was', text: c.from || '(blank)' })]); })),
+          h('td', null, x.ch.map(function (c) { return h('div', { cls: 'wm-detl' }, [h('small', { text: c.label }), h('b', { text: c.to })]); }))]);
+      }))]))); 
+    if (notes.length) wrap.appendChild(h('div', null, [h('h3', { cls: 'wm-h3', text: 'Names to look at (' + notes.length + ')' }),
+      h('p', { cls: 'iv-hint wm-lead', text: 'Nothing to apply here: fix these in the Menu editor, or with “Fix both names” on the reconciliation page.' }),
+      h('div', { cls: 'iv-scroll' }, h('table', { cls: 'iv-mini wm-table' }, h('tbody', null, notes.map(function (x) {
+        return h('tr', null, [h('td', null, [h('b', { text: x.w.it.name }), h('small', { text: x.w.section })]), h('td', { text: x.f.note })]);
+      }))))]));
+  }
+
   // "Add to the wine list": a new wine on the menu (published), linked to this inventory wine in the same step
   function wineSections() {
     var C = window.EdenCosting, out = [];
@@ -658,7 +755,12 @@
     var h = W.api.h, it = x.it, secs = wineSections();
     if (!secs.length) return [h('p', { cls: 'iv-warn', text: 'Couldn’t find the wine list’s sections. Open Menu once, then try again.' }),
       h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Cancel', on: { click: function () { W.addId = null; draw(); } } })];
-    var d = W.addDraft && W.addDraft.id === it.id ? W.addDraft : (W.addDraft = { id: it.id, name: W.ddq && W.ddq.length > 3 ? W.ddq : it.name, gid: guessSection(it, secs), bottle: '', glass: '', grape: '', appellation: '', country: '' });
+    var d = W.addDraft && W.addDraft.id === it.id ? W.addDraft : null;
+    if (!d) {
+      var nm = W.ddq && W.ddq.length > 3 ? W.ddq : it.name, sg = suggestDetails(nm);
+      var sgSec = sg.section ? secs.filter(function (x) { return norm(x.title) === norm(sg.section); })[0] : null;
+      d = W.addDraft = { id: it.id, name: nm, gid: sgSec ? sgSec.gid : guessSection(it, secs), bottle: '', glass: '', grape: sg.grape || '', appellation: sg.appellation || '', country: sg.country || '', from: sg.from || '', check: !!sg.check, guessed: !!(sg.grape || sg.appellation) };
+    }
     function fld(label, key, ph, cls) {
       var i = h('input', { type: 'text', cls: 'wm-addin' + (cls ? ' ' + cls : ''), placeholder: ph || '', value: d[key] || '', 'aria-label': label });
       i.addEventListener('input', function () { d[key] = i.value; });
@@ -674,6 +776,7 @@
       h('label', { cls: 'wm-addf' }, [h('span', { text: 'Section' }), sel]),
       fld('Bottle price', 'bottle', '68'), fld('Glass price', 'glass', 'optional'),
       fld('Grape', 'grape', 'Riesling'), fld('Appellation', 'appellation', 'Finger Lakes, New York'), fld('Country', 'country', 'USA'),
+      d.guessed ? h('small', { cls: 'wm-addnote wm-sugnote', text: (d.from ? 'Grape, appellation, country and section suggested from “' + d.from + '”' : 'Grape and region suggested from the name') + (d.check ? ': check them against the label.' : '. Check them against the label.') }) : null,
       h('small', { cls: 'wm-addnote', text: 'It goes live on the website at the end of its section, linked to “' + it.name + '”. Move it or add a description in the Menu editor.' }),
       h('div', { cls: 'wm-fixbtns' }, [
         h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Add to the wine list', on: { click: function () { addToList(x, d); } } }),
@@ -775,6 +878,7 @@
     wrap.appendChild(h('div', { cls: 'iv-titlebar' }, [
       h('div', null, [h('p', { cls: 'sc-eyebrow' }, h('a', { href: '#inventory', cls: 'iv-back', text: '← Inventory' })), h('h1', { cls: 'sc-week', text: 'Wine reconciliation' })]),
       h('div', { cls: 'iv-tools' }, [
+        h('button', { type: 'button', cls: 'ed-btn small', text: 'Check wine details' + (W.facts ? ' (' + detailChanges().filter(function (x) { return x.ch.length; }).length + ')' : ''), title: 'Grape, appellation, country and section of every wine on the list', on: { click: function () { W.view = 'details'; window.scrollTo(0, 0); draw(); } } }),
         h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Square matching tools', title: 'Load a Square export and match it to the wine list', on: { click: function () { W.view = 'look'; draw(); } } }),
         h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Print', on: { click: function () { window.print(); } } })])]));
     if (W.missing) wrap.appendChild(h('p', { cls: 'wm-note', text: 'One-time setup: run supabase/wine-match.sql in Supabase so “not on the wine list” marks are shared. Until then they’re kept on this computer only.' }));

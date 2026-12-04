@@ -59,6 +59,9 @@ Navigation: a side menu grouped as **Today**, **Service** (Pre-shift meeting, En
   wine list (or "Use this" on the suggestion, or "Use N close suggestions"), then make the names match ("Use this name
   in the inventory", or "Fix both names" to correct the wine list too). A 4-step strip per wine (Menu, Name, Square, Bin)
   and a progress bar show how far along it is. "Square matching tools" opens the Square views below.
+  **Check wine details** lists the wines on the list whose grape, appellation, country or section look wrong (from
+  `data/wine-facts.json`, checked Dec 2026) to tick and apply to the menu; "Add to the wine list" fills those fields in
+  from the closest known wine (or the grape and region words in the name). Add new findings to `data/wine-facts.json`.
 - **Wine list ↔ Square** (`#inventory/wine-match`, from Inventory or Beverages): lines up the wine list guests see, the
   wine inventory and the wines in Square. Drop Square's item export (Items → Item library → Actions → Export library) and
   every wine on the list is matched to its Square bottle and by-the-glass button, even under another name, with what

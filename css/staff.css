@@ -3995,3 +3995,5 @@ body.rp-open{overflow:hidden}
 .wm-addh{grid-column:1/-1;font-weight:600}.wm-addf{display:grid;gap:3px;font-size:.74rem;color:var(--stone,#7f7a71)}.wm-addf.wide{grid-column:1/-1}
 .wm-addin{font:inherit;font-size:.88rem;padding:6px 8px;border:1px solid rgba(15,18,21,.15);border-radius:8px;background:#fff;color:inherit;width:100%;box-sizing:border-box}
 .wm-addnote{grid-column:1/-1;color:var(--stone,#7f7a71)}.wm-add .wm-fixbtns{grid-column:1/-1}
+.wm-detl{display:grid;gap:1px;margin-bottom:6px}.wm-detl small{font-size:.7rem;color:var(--stone,#7f7a71);text-transform:uppercase;letter-spacing:.06em}.wm-was{text-decoration:line-through;color:var(--stone,#7f7a71)}
+.wm-sugnote{color:#2e4a72!important}
