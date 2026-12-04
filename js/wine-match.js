@@ -26,7 +26,7 @@
   var STOP = {};
   ('the of de du la le les del di e i y and vineyard vineyards winery wine wines cellar cellars estate family vino domaine chateau ' +
    'bodegas bodega tenuta cantina weingut vina finger lakes new york ny seneca lake cayuga north fork long island region valley county ' +
-   'ml 750 375 nv reserve blend red white sparkling rose dry').split(' ').forEach(function (w) { STOP[w] = 1; });
+   'ml 750 375 nv blend red white sparkling rose dry').split(' ').forEach(function (w) { STOP[w] = 1; });
   // shorthand and misspellings seen in Square and on invoices → one word
   var SYN = { chard: 'chardonnay', chardonay: 'chardonnay', sauv: 'sauvignon', cab: 'cabernet', fruilano: 'friulano', tocai: 'friulano',
     gewurtz: 'gewurztraminer', zinfendel: 'zinfandel', blaufrankish: 'blaufrankisch', lemberger: 'blaufrankisch', rngy: 'rgny', hjw: 'wiemer',
@@ -43,7 +43,7 @@
     });
     return out;
   }
-  var LOOSE = { red: 1, white: 1, rose: 1, sparkling: 1, blend: 1, dry: 1, reserve: 1 };
+  var LOOSE = { red: 1, white: 1, rose: 1, sparkling: 1, blend: 1, dry: 1 };
   // a grape or style in the Square name that the wine on the list doesn't have rules the pair out
   // (Hermann J Wiemer Gewürztraminer isn't the HJW Dry Riesling; an RGNY sparkling isn't the RGNY rosé)
   var GRAPES = 'riesling chardonnay pinot merlot cabernet franc sauvignon syrah malbec gamay vidal port chenin blaufrankisch zinfandel nebbiolo tempranillo gewurztraminer gruner viognier barbera sangiovese garnacha friulano rkatsiteli saperavi semillon catawba crescent scheurebe'.split(' ');
