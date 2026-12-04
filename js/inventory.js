@@ -3432,7 +3432,7 @@
       I.ctx = ctx; I.el = ctx.el;
       var pc = FROM_SLUG[ctx.sub || ''];
       if (pc && pc !== I.cat) { flush(); I.filter = ''; }
-      I.page = pc ? 'cat' : ctx.sub === 'wine-match' ? 'winematch' : 'overview'; if (pc) I.cat = pc;
+      I.page = pc ? 'cat' : (ctx.sub === 'wine-match' || ctx.arg === 'wine-match') ? 'winematch' : 'overview'; if (pc) I.cat = pc;
       if (ctx.arg && /^drive/.test(ctx.arg) && window.EdenInvoiceScan) { var arg = ctx.arg; setTimeout(function () { window.EdenInvoiceScan.handleArg(scanApi(), arg); }, 0); }
       var openIt = function () {
         if (I.page !== 'cat') return Promise.resolve();
