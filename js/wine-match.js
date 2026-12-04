@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var W = { api: null, data: null, loaded: false, loading: false, missing: false, local: false, view: 'rec', saveT: null, q: '', invTick: {}, editKey: null, showDone: false, rq: '', rf: 'todo', openId: null, ddq: '', recEdit: null };
+  var W = { api: null, data: null, loaded: false, loading: false, missing: false, local: false, view: 'rec', saveT: null, q: '', invTick: {}, editKey: null, showDone: false, rq: '', rf: 'todo', openId: null, ddq: '', recEdit: null, addId: null, addDraft: null };
   var LS = 'eden-wine-match';
 
   /* ---------- matching ---------- */
@@ -635,9 +635,74 @@
       h('div', { cls: 'wm-segs' }, STEPS.map(function (s) { return h('span', { cls: 'wm-seg' + (x.done[s[0]] ? ' on' : '') + (s[0] === 'square' || s[0] === 'bin' ? ' later' : '') }); })),
       h('small', { text: x.n === 4 ? 'Done' : x.n + ' of 4' })]);
   }
+  // "Add to the wine list": a new wine on the menu (published), linked to this inventory wine in the same step
+  function wineSections() {
+    var C = window.EdenCosting, out = [];
+    ((W.api.menu() || {}).tabs || []).forEach(function (t) {
+      if (!C || C.kindOf({ tab: t.id, tabLabel: t.label || '', group: '' }) !== 'wine') return;
+      (t.groups || []).forEach(function (g) { if (g.id) out.push({ tab: t.id, gid: g.id, title: g.title || 'Wine' }); });
+    });
+    return out;
+  }
+  function guessSection(it, secs) {
+    var t = norm(it.name + ' ' + (it.section || '')), want =
+      /\b(sparkling|brut|cava|champagne|cremant|pet nat|prosecco|bubbly|spumante)\b/.test(t) ? /sparkl/ :
+      /\b(port|ice wine|icewine|sauternes|late harvest|dessert)\b/.test(t) ? /dessert/ :
+      /\b(rose|rosato)\b/.test(t) ? /ros/ : /\bred\b/.test(norm(it.section || '')) ? /red/ : /\bwhite\b/.test(norm(it.section || '')) ? /white/ :
+      /\b(pinot noir|cabernet|cab|merlot|syrah|shiraz|malbec|zinfandel|nebbiolo|barolo|barbaresco|sangiovese|chianti|tempranillo|rioja|gamay|beaujolais|blaufrankisch|lemberger|saperavi|grenache|garnacha|graciano|bordeaux|pomerol|pauillac|margaux|chinon|rosso|tinto|rouge|red blend|meritage|petit verdot|tannat|mencia|cotes du rhone|chateauneuf)\b/.test(t) ? /red/ :
+      /\b(riesling|chardonnay|chard|sauvignon blanc|sauv blanc|chenin|gruner|pinot gris|pinot grigio|gewurztraminer|viognier|albarino|vermentino|friulano|ribolla|txakolina|vidal|semillon|muscadet|sancerre|chablis|white blend|aligote|rkatsiteli|la crescent|frontenac gris|scheurebe|xarel)\b/.test(t) ? /white/ : null;
+    var hit = want ? secs.filter(function (s) { return want.test(norm(s.title)); })[0] : null;
+    return (hit || secs[0] || {}).gid || '';
+  }
+  function addForm(x) {
+    var h = W.api.h, it = x.it, secs = wineSections();
+    if (!secs.length) return [h('p', { cls: 'iv-warn', text: 'Couldn’t find the wine list’s sections. Open Menu once, then try again.' }),
+      h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Cancel', on: { click: function () { W.addId = null; draw(); } } })];
+    var d = W.addDraft && W.addDraft.id === it.id ? W.addDraft : (W.addDraft = { id: it.id, name: W.ddq && W.ddq.length > 3 ? W.ddq : it.name, gid: guessSection(it, secs), bottle: '', glass: '', grape: '', appellation: '', country: '' });
+    function fld(label, key, ph, cls) {
+      var i = h('input', { type: 'text', cls: 'wm-addin' + (cls ? ' ' + cls : ''), placeholder: ph || '', value: d[key] || '', 'aria-label': label });
+      i.addEventListener('input', function () { d[key] = i.value; });
+      return h('label', { cls: 'wm-addf' + (cls ? ' ' + cls : '') }, [h('span', { text: label }), i]);
+    }
+    var sel = h('select', { cls: 'wm-addin', 'aria-label': 'Section' }, secs.map(function (s) { return h('option', { value: s.gid, text: s.title }); }));
+    sel.value = d.gid; sel.addEventListener('change', function () { d.gid = sel.value; });
+    var nameF = fld('Name on the wine list', 'name', 'Vintage first: 2022 Producer Place Wine', 'wide');
+    setTimeout(function () { var n = nameF.querySelector('input'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0);
+    return [h('div', { cls: 'wm-add' }, [
+      h('b', { cls: 'wm-addh', text: 'Add to the wine list' }),
+      nameF,
+      h('label', { cls: 'wm-addf' }, [h('span', { text: 'Section' }), sel]),
+      fld('Bottle price', 'bottle', '68'), fld('Glass price', 'glass', 'optional'),
+      fld('Grape', 'grape', 'Riesling'), fld('Appellation', 'appellation', 'Finger Lakes, New York'), fld('Country', 'country', 'USA'),
+      h('small', { cls: 'wm-addnote', text: 'It goes live on the website at the end of its section, linked to “' + it.name + '”. Move it or add a description in the Menu editor.' }),
+      h('div', { cls: 'wm-fixbtns' }, [
+        h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Add to the wine list', on: { click: function () { addToList(x, d); } } }),
+        h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Cancel', on: { click: function () { W.addId = null; W.addDraft = null; draw(); } } })])])];
+  }
+  function addToList(x, d) {
+    var it = x.it, name = String(d.name || '').trim().replace(/\s+/g, ' '), sec = wineSections().filter(function (s) { return s.gid === d.gid; })[0];
+    var bottle = String(d.bottle || '').replace(/[$\s]/g, ''), glass = String(d.glass || '').replace(/[$\s]/g, '');
+    if (!name) { W.api.status('Type the wine’s name.', 'err'); return; }
+    if (!sec) { W.api.status('Pick a section.', 'err'); return; }
+    if (!bottle && !glass) { W.api.status('Add a bottle or glass price.', 'err'); return; }
+    if (!W.api.canEditMenu()) { W.api.status('Your role can’t change the menu. Ask a manager to add it.', 'err'); return; }
+    var dup = (W._B ? W._B.L : []).filter(function (l) { return norm(l.name) === norm(name); })[0];
+    if (dup && !window.confirm('“' + dup.name + '” is already on the wine list (' + dup.group + '). Add it again anyway?')) return;
+    var item = { name: name, country: String(d.country || '').trim(), appellation: String(d.appellation || '').trim(), grape: String(d.grape || '').trim(), bottle: bottle, desc: '', price: bottle || (glass + ' glass') };
+    if (glass) item.glass = glass;
+    W.api.status('Adding to the wine list…');
+    W.api.addMenuItem({ tab: sec.tab, gid: sec.gid, item: item }).then(function (ok) {
+      if (!ok) { W.api.status('Couldn’t add it to the menu. Check your connection and try again.', 'err'); return null; }
+      it.menu_refs = [{ tab: sec.tab, name: name, desc: '' }];
+      if (W.data.notOnMenu) delete W.data.notOnMenu[it.id];
+      W.addId = null; W.addDraft = null; W.openId = null; W.ddq = '';
+      return W.api.saveItems([it]).then(function () { W.api.status('“' + name + '” is on the wine list (' + sec.title + ') and linked.', 'ok'); draw(); });
+    }).catch(function (e) { W.api.status(W.api.isPerm(e) ? 'Your role can’t change the inventory.' : 'Added to the menu, but couldn’t save the link. Use Search the wine list to link it.', 'err'); draw(); });
+  }
   // the wine-list column: the linked wine, or a search box over every wine on the list
   function menuCell(x, B) {
     var h = W.api.h, it = x.it;
+    if (W.addId === it.id) return h('td', { cls: 'wm-ddcell' }, addForm(x));
     if (W.openId === it.id) return h('td', { cls: 'wm-ddcell' }, menuPicker(x, B));
     var kids = [];
     if (x.not) kids.push(h('span', { cls: 'wm-not', text: 'Not on the wine list' }));
@@ -650,6 +715,7 @@
         h('button', { type: 'button', cls: 'ed-btn small', text: 'Use this', on: { click: function () { setMenuLink(x, x.sug); } } }));
     } else kids.push(h('span', { cls: 'iv-muted', text: 'Not linked yet' }));
     var acts = [h('button', { type: 'button', cls: 'wm-fix', text: x.l || x.not ? 'Change' : 'Search the wine list', on: { click: function () { W.openId = it.id; W.ddq = ''; draw(); } } })];
+    if (!x.l) acts.push(h('button', { type: 'button', cls: 'wm-fix', text: '+ Add to the wine list', title: 'Not on the wine list yet: add it to the menu and link it', on: { click: function () { W.addId = it.id; W.ddq = ''; draw(); } } }));
     if (x.l && !x.done.name) acts.push(h('button', { type: 'button', cls: 'wm-fix', text: 'Use this name in the inventory', title: 'Rename the inventory item to the wine list’s name', on: { click: function () { useMenuName(x); } } }),
       h('button', { type: 'button', cls: 'wm-fix', text: 'Fix both names…', title: 'Type the correct name once: saved on the wine list and on the inventory item', on: { click: function () { W.recEdit = it.id; draw(); } } }));
     if (x.l && W.recEdit === it.id) {
@@ -679,7 +745,8 @@
         o.addEventListener('click', function () { setMenuLink(x, c.l); });
         list.appendChild(o);
       });
-      if (!cands.length) list.appendChild(h('p', { cls: 'iv-muted wm-ddnone', text: 'No wine on the list matches “' + inp.value + '”.' }));
+      if (!cands.length) list.appendChild(h('div', { cls: 'wm-ddnone' }, [h('p', { cls: 'iv-muted', text: 'No wine on the list matches “' + inp.value + '”.' }),
+        h('button', { type: 'button', cls: 'ed-btn small', text: '+ Add it to the wine list', on: { click: function () { W.addId = it.id; W.openId = null; draw(); } } })]));
     }
     inp.addEventListener('input', function () { W.ddq = inp.value; fill(); });
     inp.addEventListener('keydown', function (e) {
@@ -688,6 +755,7 @@
     });
     fill(); setTimeout(function () { inp.focus(); }, 0);
     return h('div', { cls: 'wm-dd' }, [inp, list, h('div', { cls: 'wm-fixbtns' }, [
+      h('button', { type: 'button', cls: 'ed-btn small', text: '+ Add to the wine list', title: 'Not on the wine list yet: add it to the menu and link it', on: { click: function () { W.addId = it.id; W.openId = null; draw(); } } }),
       h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Not on the wine list', title: 'This wine isn’t sold from the list (stock, cellar, events…)', on: { click: function () { setMenuLink(x, 'not'); } } }),
       x.l || x.not ? h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Remove link', on: { click: function () { setMenuLink(x, null); } } }) : null,
       h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Cancel', on: { click: function () { W.openId = null; draw(); } } })])]);
@@ -700,7 +768,7 @@
   }
   var RF = [['todo', 'To do'], ['nomenu', 'Not linked to the menu'], ['name', 'Name differs'], ['done', 'Menu & name done'], ['not', 'Not on the wine list'], ['all', 'All']];
   function drawRec(wrap, B) {
-    var h = W.api.h, rows = recRows(B); W._rec = rows;
+    var h = W.api.h, rows = recRows(B); W._rec = rows; W._B = B;
     var N = rows.length || 1, tot = { menu: 0, name: 0, square: 0, bin: 0 }, steps = 0;
     rows.forEach(function (x) { STEPS.forEach(function (s) { if (x.done[s[0]]) { tot[s[0]]++; steps++; } }); });
     var pct = Math.round(100 * steps / (N * STEPS.length)), full = rows.filter(function (x) { return x.n === 4; }).length;

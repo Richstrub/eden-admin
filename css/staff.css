@@ -3991,3 +3991,7 @@ body.rp-open{overflow:hidden}
 .wm-ddopt small{color:var(--stone,#7f7a71);font-size:.74rem}.wm-ddopt:hover,.wm-ddopt:focus,.wm-ddopt.first{background:rgba(176,112,63,.08)}
 .wm-ddnone{padding:10px}.wm-backrec{margin:0 0 6px}
 @media print{.wm-prog{box-shadow:none;border:1px solid #ccc}}
+.wm-add{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;padding:12px;border:1px solid var(--ember,#b0703f);border-radius:10px;background:#fff}
+.wm-addh{grid-column:1/-1;font-weight:600}.wm-addf{display:grid;gap:3px;font-size:.74rem;color:var(--stone,#7f7a71)}.wm-addf.wide{grid-column:1/-1}
+.wm-addin{font:inherit;font-size:.88rem;padding:6px 8px;border:1px solid rgba(15,18,21,.15);border-radius:8px;background:#fff;color:inherit;width:100%;box-sizing:border-box}
+.wm-addnote{grid-column:1/-1;color:var(--stone,#7f7a71)}.wm-add .wm-fixbtns{grid-column:1/-1}
