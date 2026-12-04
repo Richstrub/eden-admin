@@ -237,7 +237,7 @@
     } else if (v === 'inventory') {
       status('');
       if (!store.loaded) loadAll().catch(function () {}); // menu, for "add from the menu" 
-      if (window.EdenInventory) window.EdenInventory.show({ sb: sb, el: $('viewInventory'), status: status, role: role, name: staffName, arg: invArg, sub: sub, addMenuItem: function (o) { return ed.canWrite ? addMenuItem(o) : Promise.resolve(false); }, canAddMenu: function () { return !!ed.canWrite; },
+      if (window.EdenInventory) window.EdenInventory.show({ sb: sb, el: $('viewInventory'), status: status, role: role, name: staffName, arg: invArg, sub: sub, addMenuItem: function (o) { return ed.canWrite ? addMenuItem(o) : Promise.resolve(false); }, canAddMenu: function () { return !!ed.canWrite; }, renameMenuItem: function (o) { return renameMenuItem(o); },
         getMenu: function () { return menuData || assembleMenu() || null; } });
     } else if (v === 'prep') {
       status('');
@@ -1623,6 +1623,20 @@
     var t = (d.tabs || []).filter(function (x) { return x.id === o.tab; })[0], g = t && (t.groups || []).filter(function (x) { return x.id === o.gid; })[0];
     if (!g) return Promise.resolve(false);
     g.items = (g.items || []).concat([o.item]);
+    ed.draft = d; menuData = clone(d); ed.dirty = true; save();
+    if (!ed.el.hidden && view === 'menu') edRender();
+    return new Promise(function (res) {
+      var n = 0; (function wait() { if (!ed.saving && !ed.dirty) return res(true); if (++n > 60) return res(!ed.dirty); setTimeout(wait, 250); })();
+    });
+  }
+  // Inventory → Wine list ↔ Square: correct a wine's name on the menu ({ tab, name, desc, to }) and publish it
+  function renameMenuItem(o) {
+    if (!ed.canWrite) return Promise.resolve(false);
+    var d = ed.draft || (menuData ? clone(menuData) : null); if (!d) return Promise.resolve(false);
+    var t = (d.tabs || []).filter(function (x) { return x.id === o.tab; })[0], hit = null;
+    ((t && t.groups) || []).forEach(function (g) { (g.items || []).forEach(function (it) { if (!hit && it && it.name === o.name && (it.desc || '') === (o.desc || '')) hit = it; }); });
+    if (!hit || !String(o.to || '').trim()) return Promise.resolve(false);
+    hit.name = String(o.to).trim();
     ed.draft = d; menuData = clone(d); ed.dirty = true; save();
     if (!ed.el.hidden && view === 'menu') edRender();
     return new Promise(function (res) {
