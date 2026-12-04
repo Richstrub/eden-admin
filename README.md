@@ -54,6 +54,12 @@ Navigation: a side menu grouped as **Today**, **Service** (Pre-shift meeting, En
   on hand, and an order list by vendor. Starters: add wines/beers/spirits or ingredients from the menu,
   a common paper-goods list, or import `templates/eden-inventory.xlsx`. One-time setup: run
   `supabase/inventory.sql` (after `access-and-timeoff.sql`).
+- **Wine list ↔ Square** (`#inventory/wine-match`, from Inventory or Beverages): lines up the wine list guests see, the
+  wine inventory and the wines in Square. Drop Square's item export (Items → Item library → Actions → Export library) and
+  every wine on the list is matched to its Square bottle and by-the-glass button, even under another name, with what
+  differs (name, price, vintage, missing). Square-only items show what's on hand, to archive or put back on the list.
+  "Link" ties an inventory item to the wine on the list (the same link the count sheet and cost % use). "Square changes"
+  downloads the renames, prices, additions and archives as a CSV. One-time setup: `supabase/wine-match.sql`.
 - **Quick add** (top of every menu editor tab): type an item, choose which section of that tab it goes in,
   and Add. On the drink tabs, picking an inventory item fills the name and sets the matching section.
 - **Menu ↔ inventory**: in the menu editor's Wine, Beer & Soft Drinks, Spirits and Coffee & Tea tabs

@@ -1,0 +1,482 @@
+/* Eden staff site: Inventory → Wine list ↔ Square (#inventory/wine-match).
+ *
+ * Lines up three lists that drifted apart: the wine list guests see (the menu's Wine tab), the beverage
+ * inventory, and the wines rung up in Square. Square isn't read live: drop Square's item export
+ * (Items → Item library → Actions → Export library, Excel or CSV) on the page and it's kept until the next one.
+ *
+ * For every wine on the list it finds the Square bottle (and the by-the-glass button, if it's poured by the glass)
+ * and the inventory item, even under a different name ("N/B Lieb Cellars Merlot" ↔ "2022 Lieb Cellars North Fork
+ * of Long Island Estate Merlot"), and flags what differs: name, price, missing. Square items that aren't on the list
+ * are listed with what's on hand, to archive or put back on the list. Matches can be changed by hand; they're kept
+ * in Supabase (supabase/wine-match.sql). Inventory links are saved on the inventory item itself (menu_refs), the
+ * same link the count sheet and the cost % use. "Square changes" downloads what to change in Square as a CSV.
+ */
+(function () {
+  'use strict';
+
+  var W = { api: null, data: null, loaded: false, loading: false, missing: false, local: false, view: 'look', saveT: null, q: '' };
+  var LS = 'eden-wine-match';
+
+  /* ---------- matching ---------- */
+  function strip(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function norm(s) { return strip(s).toLowerCase().replace(/[’'`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  // bin numbers and the old shorthand at the front of Square names: "123 ", "N/B ", "N/V ", "L/S ", "Misc ", "C "
+  var BIN = /^\s*(\d{3}|c|l\/s|misc|n\/b|n\/v)\s+/i;
+  function noBin(s) { return String(s || '').replace(BIN, '').trim(); }
+  var STOP = {};
+  ('the of de du la le les del di e i y and vineyard vineyards winery wine wines cellar cellars estate family vino domaine chateau ' +
+   'bodegas bodega tenuta cantina weingut vina finger lakes new york ny seneca lake cayuga north fork long island region valley county ' +
+   'ml 750 375 nv reserve blend red white sparkling rose dry').split(' ').forEach(function (w) { STOP[w] = 1; });
+  // shorthand and misspellings seen in Square and on invoices → one word
+  var SYN = { chard: 'chardonnay', chardonay: 'chardonnay', sauv: 'sauvignon', cab: 'cabernet', fruilano: 'friulano', tocai: 'friulano',
+    gewurtz: 'gewurztraminer', zinfendel: 'zinfandel', blaufrankish: 'blaufrankisch', lemberger: 'blaufrankisch', rngy: 'rgny', hjw: 'wiemer',
+    weimer: 'wiemer', dr: 'frank', konstantin: 'frank', txakou: 'txakolina', getariako: 'txakolina', txakolino: 'txakolina', getoriako: 'txakolina',
+    renau: 'reneau', fillatreau: 'filliatreau', chaamery: 'chamery', shiraz: 'syrah', granach: 'garnacha', biedona: 'bideona', parceles: 'parcelas',
+    mayaleto: 'malayeto', laitte: 'lafitte', livingroots: 'living roots', palmeyer: 'pahlmeyer', esate: 'estate', veuvre: 'veuve', cresant: 'crescent',
+    silverthread: 'silver thread', signing: 'singing', wanger: 'wagner', rg: 'rgny', raffult: 'raffault' };
+  // loose: keep the colour and style words (by-the-glass buttons are often just "Rose", "Pinot noir", "Sparkling Rose")
+  function toks(s, loose) {
+    var t = norm(noBin(s)).replace(/\b(19|20)\d\d\b/g, ' '), out = [];
+    t.split(' ').forEach(function (w) {
+      if (!w) return;
+      String(SYN[w] || w).split(' ').forEach(function (u) { if (u.length > 1 && (!STOP[u] || (loose && LOOSE[u])) && out.indexOf(u) < 0) out.push(u); });
+    });
+    return out;
+  }
+  var LOOSE = { red: 1, white: 1, rose: 1, sparkling: 1, blend: 1, dry: 1, reserve: 1 };
+  // a grape or style in the Square name that the wine on the list doesn't have rules the pair out
+  // (Hermann J Wiemer Gewürztraminer isn't the HJW Dry Riesling; an RGNY sparkling isn't the RGNY rosé)
+  var GRAPES = 'riesling chardonnay pinot merlot cabernet franc sauvignon syrah malbec gamay vidal port chenin blaufrankisch zinfandel nebbiolo tempranillo gewurztraminer gruner viognier barbera sangiovese garnacha friulano rkatsiteli saperavi semillon catawba crescent scheurebe'.split(' ');
+  function styleOf(t) { t = ' ' + t + ' '; return / (sparkling|brut|pet nat|petnat|cava|champagne|cremant|frizzante|spumante|bubbly) /.test(t) ? 'sparkling' : / (rose|rosato) /.test(t) ? 'rose' : / (port|ice) /.test(t) ? 'dessert' : / (red|rosso|tinto|rouge) /.test(t) ? 'red' : / (white|bianco|blanco) /.test(t) ? 'white' : ''; }
+  function groupStyle(g) { g = norm(g); return /sparkl/.test(g) ? 'sparkling' : /ros/.test(g) ? 'rose' : /dessert/.test(g) ? 'dessert' : /red/.test(g) ? 'red' : /white/.test(g) ? 'white' : ''; }
+  function penalty(l, sName) {
+    var lt = ' ' + toks(l.name + ' ' + (l.m.desc || ''), true).join(' ') + ' ', st = toks(sName, true), p = 0;
+    GRAPES.forEach(function (g) { if (st.indexOf(g) >= 0 && lt.indexOf(' ' + g) < 0) p += 0.3; });
+    var ss = styleOf(norm(sName)), ls = groupStyle(l.group) || styleOf(norm(l.name));
+    if (ss && ls && ss !== ls && !(ss === 'dessert' && ls === 'white') && !(ss === 'rose' && ls === 'sparkling') && !(ss === 'white' && ls === 'sparkling')) p += 0.25;
+    return Math.min(p, 0.6);
+  }
+  function vintage(s) { var m = String(s || '').match(/\b(19|20)\d\d\b/); return m ? m[0] : ''; }
+  function tmatch(a, b) {
+    if (a === b) return 1;
+    if (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5)) return 0.85;
+    if (a.length >= 4 && b.length >= 4 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0)) return 0.8;
+    return 0;
+  }
+  function makeScorer(names) {
+    var df = {}, n = names.length || 1;
+    names.forEach(function (s) { toks(s).forEach(function (t) { df[t] = (df[t] || 0) + 1; }); });
+    function w(t) { return Math.log(1 + n / (df[t] || 1)); }
+    return function (A, B, loose) {
+      var ta = toks(A, loose), tb = toks(B, loose); if (!ta.length || !tb.length) return 0;
+      var s = 0, wa = 0, wb = 0;
+      ta.forEach(function (a) { var best = 0; tb.forEach(function (b) { var x = tmatch(a, b); if (x > best) best = x; }); s += best * w(a); wa += w(a); });
+      tb.forEach(function (b) { wb += w(b); });
+      if (loose) {   // a short by-the-glass button ("Blaufrankish", "Pinot noir"): how much of the button's name is in the wine
+        var sb = 0; tb.forEach(function (b) { var best = 0; ta.forEach(function (a) { var x = tmatch(a, b); if (x > best) best = x; }); sb += best * w(b); });
+        return 0.85 * sb / wb;
+      }
+      return s / (Math.min(wa, wb) * 0.6 + Math.max(wa, wb) * 0.4);
+    };
+  }
+  var MIN = 0.45;
+
+  /* ---------- the three lists ---------- */
+  function money(n) { return n == null || n === '' ? '' : '$' + (+n % 1 ? (+n).toFixed(2) : String(+n)); }
+  function keyOf(m) { return norm(m.name) + '|' + norm(m.desc || ''); }
+  // the wine list: every wine on the menu's Wine tab, with its glass and bottle price
+  function listWines() {
+    var C = window.EdenCosting; if (!C) return [];
+    var raws = {};   // the menu's own price text ("25 (375ml)", "9 glass"), which menuList turns into plain numbers
+    ((W.api.menu() || {}).tabs || []).forEach(function (t) { (t.groups || []).forEach(function (g) { (g.items || []).forEach(function (x) { if (x && x.name) raws[t.id + '|' + x.name + '|' + (x.desc || '')] = [x.price, x.glass, x.bottle, x.size, x.desc].join(' '); }); }); });
+    return C.menuList(W.api.menu()).filter(function (m) { return C.kindOf(m) === 'wine'; }).map(function (m) {
+      var raw = String(raws[m.tab + '|' + m.name + '|' + (m.desc || '')] || '') + ' ' + m.name;
+      var glassOnly = /glass/i.test(raw) && !/bottle|btl/i.test(raw) && (m.bottle == null || m.bottle === m.glass);
+      var half = /375|half/i.test(raw) && !/750/.test(raw);
+      return { key: keyOf(m), m: m, name: m.name, group: m.group || '', glass: m.glass, bottle: glassOnly ? null : (m.bottle || (!m.glass ? m.price : null)), half: half, glassOnly: glassOnly };
+    });
+  }
+  // Square rows from the export: bottles are items; by-the-glass and half bottles are variations of one item
+  function squareRows() {
+    var sq = W.data && W.data.square; if (!sq || !sq.rows) return [];
+    return sq.rows.filter(function (r) { return !r.archived && !/corkage/i.test(r.item); }).map(function (r) {
+      var glass = /^wine\s*-\s*glass/i.test(r.item) || /glass/i.test(r.category || ''), halfItem = /half bottle/i.test(r.item);
+      var multi = glass || halfItem;
+      if (multi && /^regular$/i.test(r.variation || '')) return null;
+      return { id: r.token || (r.item + '|' + r.variation), kind: glass ? 'glass' : halfItem ? 'half' : 'bottle', name: multi ? r.variation : r.item, item: r.item, variation: r.variation, price: r.price, category: r.category || '' };
+    }).filter(Boolean);
+  }
+  function wineItems() { return W.api.items().filter(function (it) { return it.category === 'bev' && W.api.subOf(it) === 'wine' && it.active !== false; }); }
+
+  // the whole picture: one row per wine on the list, plus what's only in Square / only in the inventory
+  function build() {
+    var L = listWines(), S = squareRows(), INV = wineItems(), C = window.EdenCosting, menuAll = C ? C.menuList(W.api.menu()) : [];
+    var score = makeScorer(L.map(function (x) { return x.name; }).concat(S.map(function (x) { return x.name; }), INV.map(function (x) { return x.name; })));
+    var picks = (W.data && W.data.picks) || {}, byId = {}; S.forEach(function (s) { byId[s.id] = s; });
+    function priceFor(l, s) { return s.kind === 'glass' ? l.glass : l.bottle; }
+    function fits(l, s, kind) {
+      if (kind === 'glass') return s.kind === 'glass';
+      if (s.kind === 'glass') return false;
+      return l.half ? true : s.kind === 'bottle';
+    }
+    // scores for every pair, best first; a matching price nudges a near tie
+    function ranked(kind) {
+      var pairs = [];
+      L.forEach(function (l, i) {
+        if (kind === 'glass' ? l.glass == null : l.glassOnly) return;
+        S.forEach(function (s, j) {
+          if (!fits(l, s, kind)) return;
+          var sc = kind === 'glass' ? score(l.name + ' ' + (l.m.desc || ''), s.name, true) : score(l.name, s.name);
+          if (sc < 0.3) return;
+          sc -= penalty(l, s.name);
+          if (kind === 'bottle' && s.kind === 'half' && !l.half) sc -= 0.2;
+          if (kind === 'bottle' && l.half) sc += s.kind === 'half' ? 0.15 : -0.15;
+          var p = priceFor(l, s); if (s.price != null && p != null && Math.abs(s.price - p) < 0.01) sc += kind === 'glass' ? 0.25 : 0.12;
+          pairs.push({ sc: sc, i: i, j: j });
+        });
+      });
+      return pairs.sort(function (a, b) { return b.sc - a.sc; });
+    }
+    var taken = {}, rows = L.map(function (l) { return { l: l, bottle: null, glass: null, inv: [], invGuess: null }; });
+    // picks made by hand come first and keep their Square item
+    rows.forEach(function (r) {
+      var p = picks[r.l.key] || {};
+      ['bottle', 'glass'].forEach(function (k) {
+        if (p[k] === 'none') { r[k] = { none: true, confirmed: true }; return; }
+        if (p[k] && byId[p[k]]) { r[k] = { s: byId[p[k]], confirmed: true, sc: 1 }; taken[p[k]] = 1; }
+      });
+    });
+    ['bottle', 'glass'].forEach(function (kind) {
+      ranked(kind).forEach(function (x) {
+        var r = rows[x.i], s = S[x.j];
+        if (r[kind] || taken[s.id] || x.sc < MIN) return;
+        r[kind] = { s: s, sc: x.sc }; taken[s.id] = 1;
+      });
+    });
+    // inventory: the item already linked to this wine (by its menu link, or the same name); else the closest unlinked wine
+    var linked = {};
+    rows.forEach(function (r) {
+      r.inv = INV.filter(function (it) { return C && C.linksFor(it, menuAll).some(function (m) { return m.tab === r.l.m.tab && m.name === r.l.m.name && (m.desc || '') === (r.l.m.desc || ''); }); });
+      r.inv.forEach(function (it) { linked[it.id] = 1; });
+    });
+    var free = INV.filter(function (it) { return !linked[it.id] && !(C && C.linksFor(it, menuAll).length); });
+    var gpairs = [];
+    rows.forEach(function (r, i) { if (r.inv.length) return; free.forEach(function (it) { var sc = score(r.l.name, it.name) - penalty(r.l, it.name); if (sc >= MIN) gpairs.push({ sc: sc, i: i, it: it }); }); });
+    gpairs.sort(function (a, b) { return b.sc - a.sc; }).forEach(function (x) { var r = rows[x.i]; if (r.invGuess || linked[x.it.id]) return; r.invGuess = { it: x.it, sc: x.sc }; linked[x.it.id] = 1; });
+    // status of each row
+    rows.forEach(function (r) {
+      var f = [];
+      ['bottle', 'glass'].forEach(function (k) {
+        var want = k === 'glass' ? r.l.glass != null : !r.l.glassOnly; if (!want) return;
+        var x = r[k], word = k === 'glass' ? 'Glass' : r.l.half ? 'Half bottle' : 'Bottle';
+        if (!x || x.none) { f.push({ k: 'miss', t: word + ' not in Square' }); return; }
+        var p = k === 'glass' ? r.l.glass : r.l.bottle;
+        if (p != null && x.s.price != null && Math.abs(x.s.price - p) >= 0.01) f.push({ k: 'price', t: word + ' ' + money(x.s.price) + ' in Square, ' + money(p) + ' on the list' });
+        var vl = vintage(r.l.name), vs = vintage(x.s.name); if (vl && vs && vl !== vs) f.push({ k: 'vint', t: 'Square says ' + vs + ', the list ' + vl });
+        if (!x.confirmed && x.sc < 0.75) f.push({ k: 'check', t: word + ' match is a guess: check it' });
+      });
+      if (!r.inv.length) f.push(r.invGuess ? { k: 'inv', t: 'Inventory may be “' + r.invGuess.it.name + '”' } : { k: 'noinv', t: 'Not in the inventory' });
+      r.flags = f;
+      r.ok = !f.some(function (x) { return x.k !== 'vint'; });
+    });
+    var sqOnly = S.filter(function (s) { return !taken[s.id]; }).map(function (s) {
+      var best = null; INV.forEach(function (it) { var sc = score(s.name, it.name); if (sc >= MIN && (!best || sc > best.sc)) best = { it: it, sc: sc }; });
+      return { s: s, inv: best, oh: best ? W.api.onHandNow(best.it) : null, act: ((W.data && W.data.sqAct) || {})[s.id] || '' };
+    });
+    var invOnly = INV.filter(function (it) { return !linked[it.id] && !(C && C.linksFor(it, menuAll).length); }).map(function (it) { return { it: it, oh: W.api.onHandNow(it) }; });
+    return { rows: rows, sqOnly: sqOnly, invOnly: invOnly, S: S, L: L, score: score };
+  }
+
+  /* ---------- saving ---------- */
+  function load() {
+    W.loading = true;
+    return W.api.sb().from('wine_match').select('data').eq('id', 'current').maybeSingle().then(function (r) {
+      W.loading = false; W.loaded = true;
+      if (r.error) { W.missing = W.api.isMissing(r.error); W.local = true; W.data = fromLocal(); return; }
+      W.data = (r.data && r.data.data) || {};
+    }, function () { W.loading = false; W.loaded = true; W.local = true; W.data = fromLocal(); });
+  }
+  function fromLocal() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
+  function save() {
+    clearTimeout(W.saveT);
+    W.saveT = setTimeout(function () {
+      if (W.local) { try { localStorage.setItem(LS, JSON.stringify(W.data)); } catch (e) { W.api.status('Couldn’t keep the matches on this computer.', 'err'); } return; }
+      W.api.sb().from('wine_match').upsert({ id: 'current', data: W.data, updated_by: W.api.name() || '' }, { onConflict: 'id' }).then(function (r) {
+        if (r.error) W.api.status(W.api.isPerm(r.error) ? 'Your role can’t change the wine match.' : 'Couldn’t save the match. Check your connection.', 'err');
+        else W.api.status('Saved.', 'ok');
+      });
+    }, 300);
+  }
+  function pick(lkey, kind, val) { W.data.picks = W.data.picks || {}; var p = W.data.picks[lkey] = W.data.picks[lkey] || {}; if (val == null) delete p[kind]; else p[kind] = val; save(); }
+
+  /* ---------- Square export ---------- */
+  function parseCSV(t) {
+    var out = [], row = [], f = '', q = false;
+    for (var i = 0; i < t.length; i++) {
+      var c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); out.push(row); row = []; f = ''; }
+      else f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); out.push(row); }
+    return out;
+  }
+  function readRows(file) {
+    if (/\.xlsx?$/i.test(file.name)) {
+      return (window.XLSX ? Promise.resolve() : W.api.loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js')).then(function () { return file.arrayBuffer(); }).then(function (buf) {
+        var wb = window.XLSX.read(buf, { type: 'array' }), rows = [];
+        // Square's export has a short note on top of some sheets: use the sheet with an "Item Name" header
+        wb.SheetNames.forEach(function (n) { if (rows.length) return; var a = window.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' }); if (a.some(function (r) { return r.some(function (c) { return /^item name$/i.test(String(c).trim()); }); })) rows = a; });
+        return rows;
+      });
+    }
+    return file.text().then(function (t) { return parseCSV(t.replace(/^﻿/, '')); });
+  }
+  function importSquare(file) {
+    return readRows(file).then(function (rows) {
+      var hi = -1; rows.some(function (r, i) { if (r.some(function (c) { return /^item name$/i.test(String(c).trim()); })) { hi = i; return true; } return false; });
+      if (hi < 0) throw new Error(file.name + ' isn’t a Square item export (no “Item Name” column). In Square: Items → Item library → Actions → Export library.');
+      var H = rows[hi].map(function (c) { return String(c).trim().toLowerCase(); });
+      function col(re) { for (var i = 0; i < H.length; i++) if (re.test(H[i])) return i; return -1; }
+      var ti = col(/^token$/), ni = col(/^item name$/), vi = col(/^variation name$/), ci = col(/^categor(y|ies)$/), ri = col(/^reporting category$/),
+        pi = col(/^price$/), ai = col(/^archived$/);
+      if (pi < 0) pi = col(/^price\b(?!.*sale)/);
+      var out = [];
+      rows.slice(hi + 1).forEach(function (r) {
+        var item = String(r[ni] || '').trim(); if (!item) return;
+        var cat = [ci >= 0 ? r[ci] : '', ri >= 0 ? r[ri] : ''].join(' ').trim();
+        if (!/wine|bottle|glass/i.test(cat) && !/^wine\s*-\s*glass|half bottle/i.test(item)) return;
+        var p = parseFloat(String(pi >= 0 ? r[pi] : '').replace(/[$,\s]/g, ''));
+        out.push({ token: ti >= 0 ? String(r[ti] || '').trim() : '', item: item, variation: vi >= 0 ? String(r[vi] || '').trim() : '', category: cat, price: isNaN(p) ? null : p, archived: ai >= 0 && /^(y|yes|true)$/i.test(String(r[ai]).trim()) });
+      });
+      if (!out.length) throw new Error('No wines found in ' + file.name + '. The export needs the wine categories (Wine By The Bottle / Wine By The Glass).');
+      W.data.square = { at: new Date().toISOString(), file: file.name, by: W.api.name() || '', rows: out };
+      save(); W.api.status(out.length + ' Square wine rows loaded from ' + file.name + '.', 'ok'); draw();
+    }).catch(function (e) { W.api.status(e.message || 'Couldn’t read that file.', 'err'); });
+  }
+
+  /* ---------- Square changes, as a CSV ---------- */
+  function csvCell(v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function changes(B) {
+    var out = [['Change', 'Square item', 'Square option (glass / half bottle)', 'Now', 'Change to', 'Square ID', 'Wine list']];
+    B.rows.forEach(function (r) {
+      ['bottle', 'glass'].forEach(function (k) {
+        var want = k === 'glass' ? r.l.glass != null : !r.l.glassOnly; if (!want) return;
+        var x = r[k], p = k === 'glass' ? r.l.glass : r.l.bottle;
+        if (!x || x.none) { out.push(['Add to Square', k === 'glass' ? 'Wine by the glass' : r.l.half ? 'Half Bottle' : 'New bottle', k === 'glass' || r.l.half ? r.l.name : '', '', r.l.name + ' ' + money(p), '', r.l.name]); return; }
+        var multi = x.s.kind !== 'bottle', now = x.s.name;
+        if (norm(now) !== norm(r.l.name)) out.push(['Rename', x.s.item, multi ? x.s.variation : '', now, r.l.name, x.s.id, r.l.name]);
+        if (p != null && x.s.price != null && Math.abs(x.s.price - p) >= 0.01) out.push(['Price', x.s.item, multi ? x.s.variation : '', money(x.s.price), money(p), x.s.id, r.l.name]);
+      });
+    });
+    B.sqOnly.forEach(function (o) {
+      if (o.act === 'archive') out.push(['Archive', o.s.item, o.s.kind !== 'bottle' ? o.s.variation : '', money(o.s.price), '', o.s.id, '']);
+      else if (o.act === 'list') out.push(['Put on the wine list', o.s.item, o.s.kind !== 'bottle' ? o.s.variation : '', money(o.s.price), '', o.s.id, '']);
+    });
+    return out;
+  }
+  function download(B) {
+    var rows = changes(B);
+    if (rows.length < 2) { W.api.status('Nothing to change in Square.', 'ok'); return; }
+    var blob = new Blob(['﻿' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n')], { type: 'text/csv' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Square wine changes ' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  /* ---------- drawing ---------- */
+  var VIEWS = [['look', 'Needs a look'], ['all', 'All on the list'], ['miss', 'Not in Square'], ['price', 'Price differs'], ['sqonly', 'Only in Square'], ['invonly', 'Only in inventory']];
+  function draw() {
+    var h = W.api.h, el = W.el; if (!el) return;
+    var keepY = window.scrollY;
+    el.innerHTML = '';
+    var wrap = h('div', { cls: 'iv-in wm' }); el.appendChild(wrap);
+    if (!W.loaded) { wrap.appendChild(h('p', { cls: 'sc-empty', text: 'Loading…' })); return; }
+    var B = build(), sq = W.data.square;
+    var file = h('input', { type: 'file', accept: '.xlsx,.xls,.csv', hidden: true, on: { change: function () { if (file.files[0]) importSquare(file.files[0]); file.value = ''; } } });
+    wrap.appendChild(h('div', { cls: 'iv-titlebar' }, [
+      h('div', null, [h('p', { cls: 'sc-eyebrow' }, h('a', { href: '#inventory', cls: 'iv-back', text: '← Inventory' })), h('h1', { cls: 'sc-week', text: 'Wine list ↔ Square' })]),
+      h('div', { cls: 'iv-tools' }, [file,
+        h('button', { type: 'button', cls: 'ed-btn small' + (sq ? '' : ' pr-accent'), text: sq ? 'New Square export' : 'Load Square export', on: { click: function () { file.click(); } } }),
+        sq ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Square changes (CSV)', title: 'Renames, prices, wines to add and items to archive', on: { click: function () { download(B); } } }) : null,
+        h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Print', on: { click: function () { window.print(); } } })
+      ])
+    ]));
+    if (W.missing) wrap.appendChild(h('p', { cls: 'wm-note', text: 'One-time setup: run supabase/wine-match.sql in Supabase so matches are shared. Until then they’re kept on this computer only.' }));
+    var drop = h('div', { cls: 'wm-drop' + (sq ? ' small' : '') }, sq ? [
+      h('span', { text: 'Square items from ' + sq.file + ' · loaded ' + new Date(sq.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + (sq.by ? ' by ' + sq.by : '') + ' · ' + B.S.length + ' wines. Drop a newer export here after changing Square.' })
+    ] : [
+      h('b', { text: 'Drop Square’s item export here' }),
+      h('span', { text: 'In Square: Items → Item library → Actions → Export library (Excel or CSV). Only the wines are kept.' })
+    ]);
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+    drop.addEventListener('drop', function (e) { e.preventDefault(); drop.classList.remove('over'); var f = e.dataTransfer.files[0]; if (f) importSquare(f); });
+    drop.addEventListener('click', function () { file.click(); });
+    wrap.appendChild(drop);
+    if (!B.L.length) {
+      wrap.appendChild(h('p', { cls: 'sc-empty', text: 'Loading the wine list…' }));
+      W.tries = (W.tries || 0) + 1; if (W.tries < 20) setTimeout(function () { if (W.el && W.el.isConnected && W.el.querySelector('.wm')) draw(); }, 800);
+      return;
+    }
+    W.tries = 0;
+
+    var nMiss = B.rows.filter(function (r) { return r.flags.some(function (f) { return f.k === 'miss'; }); }).length;
+    var nPrice = B.rows.filter(function (r) { return r.flags.some(function (f) { return f.k === 'price'; }); }).length;
+    var nName = B.rows.filter(function (r) { return ['bottle', 'glass'].some(function (k) { return r[k] && r[k].s && norm(r[k].s.name) !== norm(r.l.name); }); }).length;
+    var nInv = B.rows.filter(function (r) { return r.inv.length; }).length;
+    wrap.appendChild(h('div', { cls: 'iv-summary' }, [
+      W.api.stat('On the wine list', String(B.L.length)),
+      W.api.stat('Matched in Square', sq ? (B.rows.length - nMiss) + ' of ' + B.rows.length : '—'),
+      W.api.stat('Not in Square', sq ? String(nMiss) : '—'),
+      W.api.stat('Price differs', sq ? String(nPrice) : '—'),
+      W.api.stat('Name differs', sq ? String(nName) : '—'),
+      W.api.stat('Only in Square', sq ? String(B.sqOnly.length) : '—'),
+      W.api.stat('Linked to inventory', nInv + ' of ' + B.rows.length)
+    ]));
+    var counts = { look: B.rows.filter(function (r) { return !r.ok; }).length, all: B.rows.length, miss: nMiss, price: nPrice, sqonly: B.sqOnly.length, invonly: B.invOnly.length };
+    wrap.appendChild(h('div', { cls: 'iv-subtabs', role: 'tablist' }, VIEWS.map(function (v) {
+      return h('button', { type: 'button', role: 'tab', 'aria-selected': W.view === v[0] ? 'true' : 'false', on: { click: function () { W.view = v[0]; draw(); } } }, [v[1], h('span', { text: String(counts[v[0]]) })]);
+    })));
+    var find = h('input', { type: 'search', cls: 'iv-find', placeholder: 'Find a wine…', value: W.q, 'aria-label': 'Find a wine' });
+    find.addEventListener('input', function () { W.q = find.value; filterRows(); });
+    var sug = B.rows.filter(function (r) { return ['bottle', 'glass'].some(function (k) { return r[k] && r[k].s && !r[k].confirmed; }); });
+    wrap.appendChild(h('div', { cls: 'iv-bar' }, [h('div', { cls: 'iv-findwrap' }, [find]),
+      sq && sug.length && (W.view === 'all' || W.view === 'look') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Accept all ' + sug.length + ' suggested matches', title: 'Keep every match the page found (you can still change any of them)', on: { click: function () {
+        if (!window.confirm('Keep all ' + sug.length + ' suggested Square matches? Check the ones marked “a guess” first; any match can still be changed.')) return;
+        sug.forEach(function (r) { ['bottle', 'glass'].forEach(function (k) { if (r[k] && r[k].s && !r[k].confirmed) pick(r.l.key, k, r[k].s.id); }); }); draw();
+      } } }) : null,
+      W.view === 'sqonly' || W.view === 'invonly' ? null : h('span', { cls: 'iv-hint', text: 'Pick the right Square item from the list if the match is wrong. Matches in italics are suggestions until you accept them.' })]));
+
+    if (W.view === 'sqonly') wrap.appendChild(sqOnlyTable(B));
+    else if (W.view === 'invonly') wrap.appendChild(invOnlyTable(B));
+    else wrap.appendChild(listTable(B));
+    function filterRows() {
+      var q = norm(W.q);
+      wrap.querySelectorAll('[data-find]').forEach(function (tr) { tr.hidden = !!q && tr.getAttribute('data-find').indexOf(q) < 0; });
+      wrap.querySelectorAll('tr.wm-group').forEach(function (g) {   // hide a section heading with nothing left under it
+        var n = g.nextElementSibling, any = false;
+        while (n && !n.classList.contains('wm-group')) { if (!n.hidden) any = true; n = n.nextElementSibling; }
+        g.hidden = !any;
+      });
+    }
+    filterRows();
+    window.scrollTo(0, keepY);
+  }
+
+  function sqSelect(r, kind, B) {
+    var h = W.api.h, cur = r[kind], l = r.l;
+    var cands = B.S.filter(function (s) { return kind === 'glass' ? s.kind === 'glass' : s.kind !== 'glass'; })
+      .map(function (s) { return { s: s, sc: (kind === 'glass' ? B.score(l.name + ' ' + (l.m.desc || ''), s.name, true) : B.score(l.name, s.name)) - penalty(l, s.name) }; }).sort(function (a, b) { return b.sc - a.sc || a.s.name.localeCompare(b.s.name); });
+    var top = cands.slice(0, 8), rest = cands.slice(8).sort(function (a, b) { return a.s.name.localeCompare(b.s.name); });
+    function opt(c) { var s = c.s; return h('option', { value: s.id, text: (s.kind === 'glass' ? s.item.replace(/^wine\s*-\s*/i, '') + ' · ' : s.kind === 'half' ? 'Half bottle · ' : '') + s.name + (s.price != null ? '  ' + money(s.price) : '') }); }
+    var sel = h('select', { cls: 'wm-sel' + (cur && cur.s && !cur.confirmed ? ' guess' : ''), 'aria-label': 'Square ' + kind + ' for ' + l.name }, [
+      h('option', { value: '', text: '— Not in Square —' }),
+      h('optgroup', { label: 'Closest' }, top.map(opt)),
+      rest.length ? h('optgroup', { label: 'Everything else' }, rest.map(opt)) : null
+    ]);
+    sel.value = cur && cur.s ? cur.s.id : '';
+    sel.addEventListener('change', function () { pick(l.key, kind, sel.value || 'none'); draw(); });
+    var p = kind === 'glass' ? l.glass : l.bottle, diff = cur && cur.s && p != null && cur.s.price != null && Math.abs(cur.s.price - p) >= 0.01;
+    var ok = cur && cur.s && !cur.confirmed ? h('button', { type: 'button', cls: 'wm-ok', title: 'This match is right', text: '✓', on: { click: function () { pick(l.key, kind, cur.s.id); draw(); } } }) : null;
+    return h('div', { cls: 'wm-sq' }, [h('div', { cls: 'wm-selrow' }, [sel, ok]), cur && cur.s ? h('small', { cls: diff ? 'iv-warn' : '', text: 'Square ' + money(cur.s.price) + (diff ? ' · list ' + money(p) : '') }) : null]);
+  }
+  function invCell(r) {
+    var h = W.api.h;
+    if (r.inv.length) return h('div', null, r.inv.map(function (it) { var oh = W.api.onHandNow(it); return h('div', { cls: 'wm-inv' }, [h('span', { text: it.name }), h('small', { text: oh ? oh.n + ' on hand' : 'not counted' })]); }));
+    if (r.invGuess) {
+      var it = r.invGuess.it, oh = W.api.onHandNow(it);
+      return h('div', { cls: 'wm-inv guess' }, [h('span', { text: it.name }), h('small', { text: (oh ? oh.n + ' on hand · ' : '') + 'same wine?' }),
+        h('button', { type: 'button', cls: 'ed-btn small', text: 'Link', title: 'Link this inventory item to the wine on the list (used by the count sheet and cost %)', on: { click: function () { linkInv(it, r.l.m); } } })]);
+    }
+    return h('small', { cls: 'iv-muted', text: 'Not in the inventory' });
+  }
+  function linkInv(it, m) {
+    var refs = Array.isArray(it.menu_refs) ? it.menu_refs.slice() : [];
+    if (!refs.some(function (x) { return x.tab === m.tab && x.name === m.name && (x.desc || '') === (m.desc || ''); })) refs.push({ tab: m.tab, name: m.name, desc: m.desc || '' });
+    it.menu_refs = refs;
+    W.api.saveItems([it]).then(function () { W.api.status('Linked ' + it.name + ' to ' + m.name + '.', 'ok'); draw(); }, function (e) { W.api.status(W.api.isPerm(e) ? 'Your role can’t change the inventory.' : 'Couldn’t link it. Run supabase/inventory-costing.sql if you haven’t.', 'err'); });
+  }
+  function listTable(B) {
+    var h = W.api.h, sq = W.data.square;
+    var rows = B.rows.filter(function (r) {
+      if (W.view === 'look') return !r.ok;
+      if (W.view === 'miss') return r.flags.some(function (f) { return f.k === 'miss'; });
+      if (W.view === 'price') return r.flags.some(function (f) { return f.k === 'price'; });
+      return true;
+    });
+    if (!rows.length) return h('p', { cls: 'sc-empty', text: W.view === 'look' ? 'Every wine on the list matches Square and the inventory.' : 'Nothing here.' });
+    var groups = []; rows.forEach(function (r) { var g = groups.filter(function (x) { return x.t === r.l.group; })[0]; if (!g) groups.push(g = { t: r.l.group, rows: [] }); g.rows.push(r); });
+    return h('div', { cls: 'iv-scroll' }, h('table', { cls: 'iv-mini wm-table' }, [
+      h('thead', null, h('tr', null, [h('th', { text: 'On the wine list' }), h('th', { cls: 'r', text: 'Glass / bottle' }), h('th', { text: 'Inventory' }), sq ? h('th', { text: 'Square bottle' }) : null, sq ? h('th', { text: 'Square glass' }) : null, h('th', { text: 'What’s different' })])),
+      h('tbody', null, [].concat.apply([], groups.map(function (g) {
+        return [h('tr', { cls: 'wm-group' }, h('td', { colspan: sq ? 6 : 4, text: g.t || 'Wine' }))].concat(g.rows.map(function (r) {
+          var l = r.l, find = norm([l.name, r.bottle && r.bottle.s && r.bottle.s.name, r.glass && r.glass.s && r.glass.s.name, r.inv.map(function (x) { return x.name; }).join(' ')].join(' '));
+          return h('tr', { 'data-find': find, cls: r.ok ? 'wm-ok-row' : '' }, [
+            h('td', null, [h('b', { text: l.name }), l.m.desc ? h('small', { text: l.m.desc }) : null]),
+            h('td', { cls: 'r nowrap', text: [l.glass != null ? money(l.glass) + ' gl' : '', l.bottle != null ? money(l.bottle) + (l.half ? ' ½ btl' : ' btl') : ''].filter(Boolean).join(' · ') }),
+            h('td', null, invCell(r)),
+            sq ? h('td', null, l.glassOnly ? h('small', { cls: 'iv-muted', text: 'by the glass only' }) : sqSelect(r, 'bottle', B)) : null,
+            sq ? h('td', null, l.glass != null ? sqSelect(r, 'glass', B) : h('small', { cls: 'iv-muted', text: '—' })) : null,
+            h('td', null, r.flags.length ? h('ul', { cls: 'wm-flags' }, r.flags.map(function (f) { return h('li', { cls: 'wm-f-' + f.k, text: f.t }); })) : h('span', { cls: 'wm-good', text: 'Matches' }))
+          ]);
+        }));
+      })))
+    ]));
+  }
+  var ACTS = [['', 'Decide…'], ['archive', 'Archive in Square'], ['list', 'Put it on the wine list'], ['keep', 'Keep as is']];
+  function sqOnlyTable(B) {
+    var h = W.api.h;
+    if (!W.data.square) return h('p', { cls: 'sc-empty', text: 'Load a Square export first.' });
+    if (!B.sqOnly.length) return h('p', { cls: 'sc-empty', text: 'Every wine in Square is on the list.' });
+    var list = B.sqOnly.slice().sort(function (a, b) { return (b.oh ? b.oh.n : -1) - (a.oh ? a.oh.n : -1) || a.s.name.localeCompare(b.s.name); });
+    return h('div', null, [
+      h('p', { cls: 'iv-hint wm-lead', text: 'In Square but not on the wine list. With bottles on hand, it may belong back on the list; with none, archive it (archiving hides it from the register and keeps its sales history).' }),
+      h('div', { cls: 'iv-scroll' }, h('table', { cls: 'iv-mini wm-table' }, [
+        h('thead', null, h('tr', null, [h('th', { text: 'In Square' }), h('th', { cls: 'r', text: 'Price' }), h('th', { text: 'Inventory (closest)' }), h('th', { cls: 'r', text: 'On hand' }), h('th', { text: 'Do' })])),
+        h('tbody', null, list.map(function (o) {
+          var sel = h('select', { 'aria-label': 'What to do with ' + o.s.name }, ACTS.map(function (a) { return h('option', { value: a[0], text: a[1] }); }));
+          sel.value = o.act;
+          sel.addEventListener('change', function () { W.data.sqAct = W.data.sqAct || {}; if (sel.value) W.data.sqAct[o.s.id] = sel.value; else delete W.data.sqAct[o.s.id]; save(); });
+          return h('tr', { 'data-find': norm(o.s.name + ' ' + (o.inv ? o.inv.it.name : '')) }, [
+            h('td', null, [h('b', { text: o.s.name }), o.s.kind !== 'bottle' ? h('small', { text: o.s.item }) : null]),
+            h('td', { cls: 'r', text: money(o.s.price) }),
+            h('td', { text: o.inv ? o.inv.it.name : '—' }),
+            h('td', { cls: 'r' + (o.oh && o.oh.n > 0 ? ' wm-has' : ''), text: o.oh ? String(o.oh.n) : '—' }),
+            h('td', null, sel)
+          ]);
+        }))
+      ]))
+    ]);
+  }
+  function invOnlyTable(B) {
+    var h = W.api.h;
+    if (!B.invOnly.length) return h('p', { cls: 'sc-empty', text: 'Every wine in the inventory is linked to the list.' });
+    var list = B.invOnly.slice().sort(function (a, b) { return (b.oh ? b.oh.n : -1) - (a.oh ? a.oh.n : -1) || a.it.name.localeCompare(b.it.name); });
+    return h('div', null, [
+      h('p', { cls: 'iv-hint wm-lead', text: 'Wines in the beverage inventory that aren’t linked to anything on the wine list. If one is a wine on the list under another name, link it from the list (All on the list → Link).' }),
+      h('div', { cls: 'iv-scroll' }, h('table', { cls: 'iv-mini wm-table' }, [
+        h('thead', null, h('tr', null, [h('th', { text: 'Inventory item' }), h('th', { text: 'Section' }), h('th', { cls: 'r', text: 'On hand' }), h('th', { text: 'Closest on the list' })])),
+        h('tbody', null, list.map(function (o) {
+          var best = null; B.L.forEach(function (l) { var sc = B.score(o.it.name, l.name); if (sc >= 0.35 && (!best || sc > best.sc)) best = { l: l, sc: sc }; });
+          return h('tr', { 'data-find': norm(o.it.name) }, [
+            h('td', null, h('b', { text: o.it.name })), h('td', { text: o.it.section || '' }),
+            h('td', { cls: 'r' + (o.oh && o.oh.n > 0 ? ' wm-has' : ''), text: o.oh ? String(o.oh.n) : '—' }),
+            h('td', null, best ? h('div', { cls: 'wm-inv guess' }, [h('span', { text: best.l.name }),
+              h('button', { type: 'button', cls: 'ed-btn small', text: 'Link', on: { click: function () { linkInv(o.it, best.l.m); } } })]) : h('small', { cls: 'iv-muted', text: 'Nothing close' }))
+          ]);
+        }))
+      ]))
+    ]);
+  }
+
+  window.EdenWineMatch = {
+    // api: h, sb, status, stat, menu, items, subOf, onHandNow, saveItems, loadScript, isMissing, isPerm, name
+    show: function (el, api) {
+      W.el = el; W.api = api;
+      if (!W.loaded && !W.loading) { draw(); load().then(draw); } else draw();
+    },
+    _test: { toks: toks, makeScorer: makeScorer, build: build, W: W, changes: changes, importSquare: importSquare }
+  };
+})();
