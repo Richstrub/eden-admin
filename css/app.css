@@ -4617,3 +4617,5 @@ dialog.pr-dlg .ed-btn.ghost{background:var(--fill);color:var(--ink)}
 .wm-good{color:#2f6b3f;font-size:.84rem}
 .wm-has{font-weight:600;color:#2f6b3f}
 @media print{.wm-drop,.wm .iv-tools,.wm .iv-bar{display:none}.wm-sel{border:0;appearance:none}}
+.wm-h3{margin:22px 0 4px;font-family:var(--serif);font-weight:500;font-size:1.15rem}
+.wm-table input[type=checkbox]{width:17px;height:17px;margin-top:6px}

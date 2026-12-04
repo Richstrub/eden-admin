@@ -60,6 +60,9 @@ Navigation: a side menu grouped as **Today**, **Service** (Pre-shift meeting, En
   differs (name, price, vintage, missing). Square-only items show what's on hand, to archive or put back on the list.
   "Link" ties an inventory item to the wine on the list (the same link the count sheet and cost % use). "Square changes"
   downloads the renames, prices, additions and archives as a CSV. One-time setup: `supabase/wine-match.sql`.
+  The **Inventory names** tab (the first one, no Square export needed) pairs each wine on the list with its inventory
+  item and renames the ticked ones to the wine list's name, vintage included, linking them to the wine as it goes.
+  Counts and history stay with the item; a new vintage waiting to take over keeps its own name.
 - **Quick add** (top of every menu editor tab): type an item, choose which section of that tab it goes in,
   and Add. On the drink tabs, picking an inventory item fills the name and sets the matching section.
 - **Menu ↔ inventory**: in the menu editor's Wine, Beer & Soft Drinks, Spirits and Coffee & Tea tabs
