@@ -1,0 +1,588 @@
+{
+ "_about": "Eden wine facts for Inventory → Wine reconciliation. 'menu': corrections to wines on the wine list (exact menu name). 'more': grape, appellation, country and section for wines not on the list, suggested when one is added. check=1: confirm against the label.",
+ "menu": [
+  {
+   "n": "2023 Raventós i Blanc de Nit Extra Brut Rosé Cava",
+   "a": "Conca del Riu Anoia, Catalonia, Spain",
+   "note": "Raventós i Blanc left the Cava DO in 2012; de Nit is labeled Conca del Riu Anoia. Consider taking “Cava” out of the name."
+  },
+  {
+   "n": "2024 Lakewood Vineyards Bubbly Catawba Sweet Sparkling Rosé",
+   "g": "Catawba"
+  },
+  {
+   "n": "2022 Heart & Hands Finger Lakes Arvine",
+   "g": "Petite Arvine"
+  },
+  {
+   "n": "2023 Bideona Rioja Cabezadas Viura",
+   "a": "Rioja, Spain"
+  },
+  {
+   "n": "2021 Bideona Rioja Las Parcelas Viura",
+   "a": "Rioja, Spain"
+  },
+  {
+   "n": "2017 Eguren Ugarte Rioja Reserva Tempranillo",
+   "a": "Rioja, Spain"
+  },
+  {
+   "n": "2017 Eguren Ugarte Rioja Cincuenta Tempranillo",
+   "a": "Rioja, Spain"
+  },
+  {
+   "n": "2025 Bodegas Los Bermejos Lanzarote Malvasía Volcánica",
+   "g": "Malvasía Volcánica",
+   "a": "Lanzarote, Canary Islands, Spain"
+  },
+  {
+   "n": "2025 Los Bermejos Diego Seco",
+   "g": "Vijariego Blanco (Diego)",
+   "a": "Lanzarote, Canary Islands, Spain",
+   "note": "Could read “2025 Bodegas Los Bermejos Lanzarote Diego Seco” like the Malvasía."
+  },
+  {
+   "n": "2023 Viña Zorzal Navarra Garnacha Blanca",
+   "a": "Navarra, Spain"
+  },
+  {
+   "n": "2022 Viña Zorzal Cuatro del Cuatro Graciano",
+   "a": "Navarra, Spain"
+  },
+  {
+   "n": "2023 Viña Zorzal Malayeto Garnacha",
+   "a": "Navarra, Spain"
+  },
+  {
+   "n": "2023 Markus Molitor Haus Klosterberg Mosel Riesling",
+   "a": "Mosel, Germany",
+   "why": "Mosel-Saar-Ruwer was renamed Mosel in 2007."
+  },
+  {
+   "n": "2025 Stefan Muller Niedermenniger Herrenberg Feinherb Riesling",
+   "a": "Mosel, Germany",
+   "why": "Mosel-Saar-Ruwer was renamed Mosel in 2007."
+  },
+  {
+   "n": "2023 Cantina Terlano Alto Adige Terlano Tradition Pinot Bianco",
+   "a": "Alto Adige, Italy"
+  },
+  {
+   "n": "2025 Craggy Range Te Muna Road Vineyard Martinborough Sauvignon Blanc",
+   "a": "Martinborough, New Zealand"
+  },
+  {
+   "n": "2024 Deep Down Marlborough Sauvignon Blanc",
+   "a": "Marlborough, New Zealand"
+  },
+  {
+   "n": "2024 Goldschmidt Vineyard Marlborough 'Nick Goldschmidt Boulder Bank' Sauvignon Blanc",
+   "a": "Marlborough, New Zealand"
+  },
+  {
+   "n": "2025 Saint Clair Family Estate Marlborough Sauvignon Blanc",
+   "a": "Marlborough, New Zealand"
+  },
+  {
+   "n": "2025 Millbrook Tocai Fruilano Reserve",
+   "a": "Hudson River Region, New York",
+   "note": "Spelling: Friulano."
+  },
+  {
+   "n": "2023 El Enemigo Mendoza Malbec",
+   "a": "Mendoza, Argentina"
+  },
+  {
+   "n": "2020 El Enemigo Mendoza 'Gran Enemigo' Bordeaux Blend",
+   "a": "Mendoza, Argentina"
+  },
+  {
+   "n": "2020 Familia Zuccardi Gualtallary Polígonos del Valle de Uco Malbec",
+   "a": "Uco Valley, Mendoza, Argentina"
+  },
+  {
+   "n": "2024 Wölffer Estate Vineyard Mendoza 'Finca Wölffer' Malbec",
+   "a": "Mendoza, Argentina"
+  },
+  {
+   "n": "2022 The Language of Yes Cuvée Sinsó Syrah",
+   "g": "Cinsault",
+   "check": 1,
+   "note": "Cuvée Sinsó is Randall Grahm’s Cinsault-based wine; the name ends in “Syrah”. Check the label."
+  },
+  {
+   "n": "2019 Antonio Vallana E Figlio Boca Nebbiolo Blend",
+   "g": "Nebbiolo, Vespolina",
+   "a": "Boca, Piedmont, Italy"
+  },
+  {
+   "n": "2022 Merum Priorati Priorat Destí Red Blend",
+   "a": "Priorat, Catalonia, Spain"
+  },
+  {
+   "n": "2022 Merum Priorati Priorat Inici Red Blend",
+   "a": "Priorat, Catalonia, Spain"
+  },
+  {
+   "n": "2022 Vietti Trevie Barbera D'Alba",
+   "check": 1,
+   "note": "Vietti’s Barbera d’Alba is “Tre Vigne”; check the name (and the $192 price)."
+  },
+  {
+   "n": "2021 Château Combel La Serre Cahors Au Cerisier Malbec",
+   "a": "Cahors, France"
+  },
+  {
+   "n": "2020 Wölffer Estate Vineyard Long Island Fatalis Fatum Cabernet Franc",
+   "g": "Red Blend",
+   "check": 1,
+   "note": "Fatalis Fatum is Wölffer’s red blend; check the label before calling it Cabernet Franc."
+  },
+  {
+   "n": "2020 Wölffer Estate Vineyard Long Island The Grapes of Roth Merlot",
+   "check": 1,
+   "note": "The Grapes of Roth is winemaker Roman Roth’s own label, not Wölffer Estate: consider “2020 The Grapes of Roth Long Island Merlot”."
+  },
+  {
+   "n": "2021 Living Roots Adelaide Hills Cabernet – Tannat",
+   "a": "Adelaide Hills, South Australia, Australia"
+  },
+  {
+   "n": "2020 Living Roots Adelaide Hills From The Hills Shiraz",
+   "a": "Adelaide Hills, South Australia, Australia"
+  },
+  {
+   "n": "Terroir Silex Sancerre Gerard Fiou Artisan Vigneron",
+   "a": "Sancerre, Loire, France",
+   "note": "No vintage in the name."
+  },
+  {
+   "n": "Cantina Ortaccio Vecchi Filari",
+   "check": 1,
+   "note": "The grape reads “Vino Rosso”, which isn’t a grape; add the grape. No vintage in the name."
+  },
+  {
+   "n": "Grace Tyler Cabernet Franc Clone 623",
+   "note": "No vintage in the name."
+  },
+  {
+   "n": "2015 Botromagno Gravisano Passito Di Malvasia",
+   "g": "Malvasia",
+   "a": "Puglia, Italy",
+   "c": "Italy",
+   "s": "Dessert",
+   "note": "A sweet white passito: it’s listed under Red."
+  },
+  {
+   "n": "2013 Lopez de Heredia Tondonia Reserva Rioja",
+   "g": "Tempranillo Blend",
+   "a": "Rioja, Spain",
+   "c": "Spain",
+   "note": "Usually written “López de Heredia Viña Tondonia Reserva”."
+  },
+  {
+   "n": "2016 Château Coutet Barsac Premier Cru Classé Sauternes",
+   "g": "Sémillon Blend",
+   "a": "Barsac, Bordeaux, France"
+  },
+  {
+   "n": "NV Brotherhood New York Ruby Port",
+   "a": "Hudson River Region, New York"
+  },
+  {
+   "n": "2025 Glenora Wine Cellars Finger Lakes Vidal Blanc Ice Wine",
+   "a": "Finger Lakes, New York",
+   "c": "United States"
+  },
+  {
+   "n": "NV Grace Tyler Estate Winery Constantia, NY Blueberry Wine",
+   "g": "Blueberry (fruit wine)",
+   "a": "New York",
+   "c": "United States"
+  },
+  {
+   "n": "NV Pineau Des Charentes Rastignac",
+   "g": "Ugni Blanc Blend",
+   "a": "Cognac, France",
+   "check": 1
+  },
+  {
+   "n": "2019 Living Roots Finger Lakes Late Harvest Vidal Blanc",
+   "s": "Dessert",
+   "check": 1,
+   "note": "A late-harvest (sweet) wine: it may belong under Dessert."
+  }
+ ],
+ "more": [
+  {
+   "n": "Croci Campedello Ortrugo Frizzante",
+   "g": "Ortrugo",
+   "a": "Colli Piacentini, Emilia-Romagna, Italy",
+   "c": "Italy",
+   "s": "Sparkling",
+   "check": 1
+  },
+  {
+   "n": "Heart & Hands Blanc de Blancs Brut",
+   "g": "Chardonnay",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "Sparkling"
+  },
+  {
+   "n": "Veuve Clicquot Yellow Label Brut Champagne",
+   "g": "Champagne Blend",
+   "a": "Champagne, France",
+   "c": "France",
+   "s": "Sparkling"
+  },
+  {
+   "n": "Krug Grande Cuvée 170ème Édition Champagne",
+   "g": "Champagne Blend",
+   "a": "Champagne, France",
+   "c": "France",
+   "s": "Sparkling"
+  },
+  {
+   "n": "Hugues Godmé Blanc de Noirs Champagne",
+   "g": "Pinot Noir",
+   "a": "Champagne, France",
+   "c": "France",
+   "s": "Sparkling"
+  },
+  {
+   "n": "Rémi Leroy Extra Brut Champagne",
+   "g": "Champagne Blend",
+   "a": "Champagne, France",
+   "c": "France",
+   "s": "Sparkling"
+  },
+  {
+   "n": "Bloomer Creek Edelzwicker",
+   "g": "White Blend",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "White"
+  },
+  {
+   "n": "Simonnet-Febvre Bourgogne Chardonnay",
+   "g": "Chardonnay",
+   "a": "Burgundy, France",
+   "c": "France",
+   "s": "White"
+  },
+  {
+   "n": "Olga Raffault Chinon Chenin des Picasses",
+   "g": "Chenin Blanc",
+   "a": "Loire, France",
+   "c": "France",
+   "s": "White"
+  },
+  {
+   "n": "Grace Tyler Estate Winery Diamond",
+   "g": "Diamond",
+   "a": "New York",
+   "c": "United States",
+   "s": "White"
+  },
+  {
+   "n": "Hermann J. Wiemer Seneca Lake Gewürztraminer",
+   "g": "Gewürztraminer",
+   "a": "Seneca Lake, New York",
+   "c": "United States",
+   "s": "White"
+  },
+  {
+   "n": "Ryan William Seneca Lake Grüner Veltliner",
+   "g": "Grüner Veltliner",
+   "a": "Seneca Lake, New York",
+   "c": "United States",
+   "s": "White"
+  },
+  {
+   "n": "Joseph Mellot Sancerre",
+   "g": "Sauvignon Blanc",
+   "a": "Sancerre, Loire, France",
+   "c": "France",
+   "s": "White"
+  },
+  {
+   "n": "François Villard Viognier",
+   "g": "Viognier",
+   "a": "Rhône, France",
+   "c": "France",
+   "s": "White"
+  },
+  {
+   "n": "Living Roots Golden Fields White Blend",
+   "g": "White Blend",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "White",
+   "check": 1
+  },
+  {
+   "n": "Six Eighty Cellars Finger Lakes Dry Riesling",
+   "g": "Riesling",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "White"
+  },
+  {
+   "n": "Stefan Müller Weissburgunder",
+   "g": "Pinot Blanc",
+   "a": "Mosel, Germany",
+   "c": "Germany",
+   "s": "White"
+  },
+  {
+   "n": "Grace Tyler Estate Winery Oaked Chardonnay",
+   "g": "Chardonnay",
+   "a": "New York",
+   "c": "United States",
+   "s": "White"
+  },
+  {
+   "n": "Goldschmidt Vineyard Singing Tree Chardonnay",
+   "g": "Chardonnay",
+   "a": "Russian River Valley, California",
+   "c": "United States",
+   "s": "White"
+  },
+  {
+   "n": "Dr. Konstantin Frank Finger Lakes Semi-Dry Riesling",
+   "g": "Riesling",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "White"
+  },
+  {
+   "n": "Forge Cellars Seneca Lake Dry Riesling",
+   "g": "Riesling",
+   "a": "Seneca Lake, New York",
+   "c": "United States",
+   "s": "White"
+  },
+  {
+   "n": "Wölffer Estate Summer in a Bottle Rosé",
+   "g": "Rosé Blend",
+   "a": "Long Island, New York",
+   "c": "United States",
+   "s": "Rosé"
+  },
+  {
+   "n": "Wölffer Estate Rosé",
+   "g": "Rosé Blend",
+   "a": "The Hamptons, New York",
+   "c": "United States",
+   "s": "Rosé"
+  },
+  {
+   "n": "Hermann J. Wiemer Seneca Lake Blaufränkisch",
+   "g": "Blaufränkisch",
+   "a": "Seneca Lake, New York",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Millbrook Hudson River Region Cabernet Franc",
+   "g": "Cabernet Franc",
+   "a": "Hudson River Region, New York",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Wölffer Estate Long Island Cabernet Franc",
+   "g": "Cabernet Franc",
+   "a": "The Hamptons, New York",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Louis M. Martini Napa Valley Gryphon",
+   "g": "Red Blend",
+   "a": "Napa Valley, California",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Luke Wahluke Slope Cabernet Sauvignon",
+   "g": "Cabernet Sauvignon",
+   "a": "Wahluke Slope, Washington",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Pedroncelli Dry Creek Valley Cabernet Sauvignon",
+   "g": "Cabernet Sauvignon",
+   "a": "Dry Creek Valley, California",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Pedroncelli Dry Creek Valley Zinfandel",
+   "g": "Zinfandel",
+   "a": "Dry Creek Valley, California",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Goldschmidt Vineyard Zinfandel",
+   "g": "Zinfandel",
+   "a": "Dry Creek Valley, California",
+   "c": "United States",
+   "s": "Red",
+   "check": 1
+  },
+  {
+   "n": "Brotherhood New York Merlot",
+   "g": "Merlot",
+   "a": "Hudson River Region, New York",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Alain Corcia Aloxe-Corton Pinot Noir",
+   "g": "Pinot Noir",
+   "a": "Burgundy, France",
+   "c": "France",
+   "s": "Red"
+  },
+  {
+   "n": "Argyle Willamette Valley Pinot Noir",
+   "g": "Pinot Noir",
+   "a": "Willamette Valley, Oregon",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Franchere Willamette Valley Pinot Noir",
+   "g": "Pinot Noir",
+   "a": "Willamette Valley, Oregon",
+   "c": "United States",
+   "s": "Red",
+   "check": 1
+  },
+  {
+   "n": "Lamoreaux Landing Finger Lakes Pinot Noir",
+   "g": "Pinot Noir",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Ryan William Finger Lakes Pinot Noir",
+   "g": "Pinot Noir",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Heart & Hands Higgins Vineyard Pinot Noir",
+   "g": "Pinot Noir",
+   "a": "Cayuga Lake, New York",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Domaine Trapet-Rochelandet Gevrey-Chambertin Pinot Noir",
+   "g": "Pinot Noir",
+   "a": "Burgundy, France",
+   "c": "France",
+   "s": "Red"
+  },
+  {
+   "n": "Eguren Ugarte Rioja Reserva",
+   "g": "Tempranillo",
+   "a": "Rioja, Spain",
+   "c": "Spain",
+   "s": "Red"
+  },
+  {
+   "n": "López de Heredia Viña Bosconia Reserva Rioja",
+   "g": "Tempranillo Blend",
+   "a": "Rioja, Spain",
+   "c": "Spain",
+   "s": "Red"
+  },
+  {
+   "n": "López de Heredia Viña Tondonia Reserva Rioja",
+   "g": "Tempranillo Blend",
+   "a": "Rioja, Spain",
+   "c": "Spain",
+   "s": "Red"
+  },
+  {
+   "n": "Château Meyney Saint-Estèphe",
+   "g": "Bordeaux Blend",
+   "a": "Bordeaux, France",
+   "c": "France",
+   "s": "Red"
+  },
+  {
+   "n": "Château Gloria Saint-Julien",
+   "g": "Bordeaux Blend",
+   "a": "Bordeaux, France",
+   "c": "France",
+   "s": "Red"
+  },
+  {
+   "n": "Francesco Cirelli Montepulciano d'Abruzzo",
+   "g": "Montepulciano",
+   "a": "Abruzzo, Italy",
+   "c": "Italy",
+   "s": "Red"
+  },
+  {
+   "n": "Cantina Ortaccio Poco Rosso",
+   "g": "Red Blend",
+   "a": "Lazio, Italy",
+   "c": "Italy",
+   "s": "Red",
+   "check": 1
+  },
+  {
+   "n": "Bloomer Creek Finger Lakes Red Blend",
+   "g": "Red Blend",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Orin Swift Abstract Red Blend",
+   "g": "Red Blend",
+   "a": "California",
+   "c": "United States",
+   "s": "Red"
+  },
+  {
+   "n": "Lambrusco",
+   "g": "Lambrusco",
+   "a": "Emilia-Romagna, Italy",
+   "c": "Italy",
+   "s": "Sparkling",
+   "check": 1
+  },
+  {
+   "n": "Sheldrake Point Finger Lakes Riesling Ice Wine",
+   "g": "Riesling",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "Dessert"
+  },
+  {
+   "n": "Wagner Vineyards Finger Lakes Riesling Ice Wine",
+   "g": "Riesling",
+   "a": "Finger Lakes, New York",
+   "c": "United States",
+   "s": "Dessert"
+  },
+  {
+   "n": "Tenuta di Ceppaiano Toscana K. Haring Red Blend",
+   "g": "Red Blend",
+   "a": "Tuscany, Italy",
+   "c": "Italy",
+   "s": "Red"
+  }
+ ]
+}
