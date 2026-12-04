@@ -2961,6 +2961,7 @@
     var body = h('div', { cls: 'iv-toolbtns' }, [
       h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Start a new inventory', on: { click: startCount } }),
       I.cat === 'bev' && I.ctx && /owner|manager/.test(I.ctx.role || '') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Check wines against the last inventory', title: 'Delete wines with no count, and put back counted wines that were deleted', on: { click: wineCheck } }) : null,
+      I.cat === 'bev' && I.ctx && /owner|manager/.test(I.ctx.role || '') ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Check wines against Square', title: 'Upload Square’s item library export and compare it with the inventory and the wine list', on: { click: squareCheck } }) : null,
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Edit pricing', title: 'Open the pricing detail for ' + catOf(I.cat).label.toLowerCase(), on: { click: function () {
         var cp = I.el.querySelector('.iv-cpricing'); if (!cp) return;
         var chev = cp.querySelector('.iv-chev'); if (chev && chev.getAttribute('aria-expanded') !== 'true') chev.click();
@@ -2974,7 +2975,7 @@
     body.hidden = !I.toolsOpen;
     var tog = h('button', { type: 'button', cls: 'iv-chev', 'aria-expanded': I.toolsOpen ? 'true' : 'false', 'aria-label': 'Show or hide the inventory tools' });
     function flip() { I.toolsOpen = body.hidden; body.hidden = !body.hidden; tog.setAttribute('aria-expanded', body.hidden ? 'false' : 'true'); }
-    return h('div', { cls: 'is-bar iv-toolscard' }, [h('div', { cls: 'is-bar-h iv-fold', on: { click: function (e) { if (e.target.closest('.iv-toolbtns')) return; flip(); } } }, [h('div', null, [h('b', { text: 'Inventory tools' }), h('span', { text: 'Start a new inventory, ' + (I.cat === 'bev' ? 'check wines against the last inventory, ' : '') + 'pricing, vendors and printing' })]), tog]), body]);
+    return h('div', { cls: 'is-bar iv-toolscard' }, [h('div', { cls: 'is-bar-h iv-fold', on: { click: function (e) { if (e.target.closest('.iv-toolbtns')) return; flip(); } } }, [h('div', null, [h('b', { text: 'Inventory tools' }), h('span', { text: 'Start a new inventory, ' + (I.cat === 'bev' ? 'check wines against the last inventory and Square, ' : '') + 'pricing, vendors and printing' })]), tog]), body]);
   }
   function catPricing() {
     var cid = I.cat, items = I.items.filter(function (it) { return it.category === cid && it.active !== false && (cid !== 'bev' || !I.sub || I.sub === 'all' || subOf(it) === I.sub); });
@@ -3035,6 +3036,252 @@
      1) wines with no count in it → delete (ticked; untick to keep). New vintages waiting and wines added after that count are left alone.
      2) counts in it whose item no longer exists (deleted by mistake) → put the item back under the same id, so its counts reconnect.
         The name comes from what still points at that id: scanned invoice lines, Square sales links, cocktail builds. */
+  /* ---------- Wines: the inventory, the wine list and Square's item library, side by side ----------
+     Square's "Export library" file (xlsx or csv) is read in the browser; nothing is sent to Square.
+     Each wine lands in one bucket (all three, missing from one, Square only...), and the answers to
+     "is this the same wine?" are remembered in this browser and, for inventory wines, in the Square sales links. */
+  var SQ_XLSX = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  var SQ_STOP = { the: 1, de: 1, la: 1, le: 1, di: 1, del: 1, du: 1, des: 1, and: 1, wine: 1, wines: 1, vineyard: 1, vineyards: 1, winery: 1, cellars: 1, cellar: 1, btl: 1, bottle: 1, bottles: 1, glass: 1, gls: 1, gl: 1, btg: 1, ml: 1, bin: 1, by: 1, of: 1, y: 1, et: 1, a: 1 };
+  function sqNorm(s) {
+    s = String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ');
+    s = s.replace(/^\s*(?:bin\s*)?#?(?!(?:19|20)\d\d\b)\d{1,4}\s*[-–—.:)|]?\s+/, ' ')   // an old bin number in front: "#12 ", "12 - ", "Bin 12 "
+      .replace(/#\s*\d+/g, ' ').replace(/\bbin\s*\d+\b/g, ' ')
+      .replace(/\b\d+(\.\d+)?\s*(ml|l|cl|oz)\b/g, ' ').replace(/\bdr\b\.?/g, 'dr');
+    return s.replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+  function sqToks(s) { var y = [], t = []; sqNorm(s).split(' ').forEach(function (w) { if (!w) return; if (/^(19|20)\d\d$/.test(w)) y.push(w); else if (w === 'nv') y.push('nv'); else if (!SQ_STOP[w] && !/^\d+$/.test(w)) t.push(w); }); return { t: uniq(t), y: uniq(y) }; }
+  function sqScore(a, b) {   // a, b: sqToks; containment of the shorter name in the longer one
+    if (!a.t.length || !b.t.length) return { s: 0 };
+    var B = {}; b.t.forEach(function (w) { B[w] = 1; });
+    var hit = a.t.filter(function (w) { return B[w]; }).length, small = Math.min(a.t.length, b.t.length);
+    if (!hit || (hit < 2 && small > 1)) return { s: 0 };
+    var s = hit / small, j = hit / (a.t.length + b.t.length - hit);
+    var yd = a.y.length && b.y.length && !a.y.some(function (y) { return b.y.indexOf(y) >= 0; });
+    return { s: s, j: j, yd: !!yd };
+  }
+  function sqRead(file) {
+    var isCsv = /\.csv$/i.test(file.name);
+    return (isCsv ? file.text().then(function (t) {
+      var out = [], row = [], f = '', q = false; t = t.replace(/^﻿/, '');
+      for (var i = 0; i < t.length; i++) {
+        var c = t[i];
+        if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+        else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); out.push(row); row = []; f = ''; }
+        else f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); out.push(row); }
+      return out;
+    }) : (window.XLSX ? Promise.resolve() : loadScript(SQ_XLSX)).then(function () { return file.arrayBuffer(); }).then(function (buf) {
+      var wb = window.XLSX.read(buf, { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]];
+      return window.XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+    })).then(function (rows) {
+      var hi = -1;
+      for (var i = 0; i < Math.min(rows.length, 15); i++) if ((rows[i] || []).some(function (c) { return String(c).trim().toLowerCase() === 'item name'; })) { hi = i; break; }
+      if (hi < 0) throw new Error('That file doesn’t look like a Square item library export (no “Item Name” column).');
+      var H = rows[hi].map(function (c) { return String(c).trim().toLowerCase(); });
+      var col = function (test) { for (var k = 0; k < H.length; k++) if (test(H[k])) return k; return -1; };
+      var ci = { name: col(function (x) { return x === 'item name'; }), vr: col(function (x) { return x === 'variation name'; }), price: col(function (x) { return /^price\b/.test(x); }),
+        rcat: col(function (x) { return x === 'reporting category'; }), cats: col(function (x) { return x === 'categories' || x === 'category'; }), arch: col(function (x) { return x === 'archived'; }), sku: col(function (x) { return x === 'sku'; }) };
+      var items = {}, order = [], archived = 0;
+      rows.slice(hi + 1).forEach(function (r) {
+        var name = String(r[ci.name] || '').trim(); if (!name) return;
+        if (ci.arch >= 0 && /^(y|yes|true)$/i.test(String(r[ci.arch] || '').trim())) { archived++; return; }
+        var key = name.toLowerCase(), it = items[key];
+        if (!it) { it = items[key] = { name: name, cat: String((ci.rcat >= 0 && r[ci.rcat]) || (ci.cats >= 0 && r[ci.cats]) || '').trim(), vars: [] }; order.push(it); }
+        var p = parseFloat(String(ci.price >= 0 ? r[ci.price] : '').replace(/[$,\s]/g, ''));
+        it.vars.push({ v: String(ci.vr >= 0 ? r[ci.vr] : '').trim(), price: isFinite(p) ? p : null, sku: ci.sku >= 0 ? String(r[ci.sku] || '').trim() : '' });
+      });
+      return { items: order, archived: archived };
+    });
+  }
+  function squareCheck() {
+    flush();
+    var C = window.EdenCosting, list = I.menuAll || (C ? C.menuList(menu()) : []);
+    var KEEP = 'eden-winesq';
+    var memo = {}; try { memo = JSON.parse(localStorage.getItem(KEEP) || '{}') || {}; } catch (e) { memo = {}; }
+    function remember() { try { localStorage.setItem(KEEP, JSON.stringify(memo)); } catch (e) { /* no storage */ } }
+    var file = h('input', { type: 'file', accept: '.xlsx,.xls,.csv' });
+    var msg = h('p', { cls: 'sc-msg', role: 'status' }), out = h('div', { cls: 'iv-sqout' });
+    var S = { sq: null, links: {}, sold: {}, ticks: {}, extra: {} };
+    var body = [
+      h('p', { cls: 'sc-sub', text: 'Compares every wine in the inventory, on the wine list and in Square, so you can see what’s missing where. Nothing is changed in Square; you get a to-do list to work through there.' }),
+      h('ol', { cls: 'iv-sqsteps' }, [
+        h('li', { text: 'In the Square Dashboard, go to Items & services → Items (Item library).' }),
+        h('li', { text: 'Click Actions → Export library, and download the file (Excel or CSV).' }),
+        h('li', null, ['Choose that file here: ', file])
+      ]), msg, out
+    ];
+    var printBtn = h('button', { type: 'button', cls: 'ed-btn small', text: 'Print the Square to-do list', disabled: true, on: { click: function () { printTodo(); } } });
+    var m = modal('Check wines against Square', body, [printBtn, h('span', { cls: 'sc-sp' }), h('button', { type: 'button', cls: 'ed-btn', text: 'Close', on: { click: function () { m.close(); } } })], true);
+    // the Square names already tied to inventory items (Product sales → links), and when each Square item last sold
+    sb().from('sales_item_links').select('key,kind,ref').eq('kind', 'inv').then(function (r) {
+      (r.error ? [] : r.data || []).forEach(function (l) { var p = String(l.key || '').split('|'); if (p[1]) S.links[p[1]] = l.ref; });
+    }, function () {});
+    var since = iso(new Date(Date.now() - 400 * 864e5));
+    sb().from('sales_items').select('item,day,qty').gte('day', since).order('day', { ascending: false }).limit(20000).then(function (r) {
+      (r.error ? [] : r.data || []).forEach(function (x) { var k = String(x.item || '').toLowerCase(); if (+x.qty > 0 && (!S.sold[k] || S.sold[k] < x.day)) S.sold[k] = x.day; });
+      S.soldOk = !r.error && (r.data || []).length > 0; if (S.sq) paint();
+    }, function () {});
+    file.addEventListener('change', function () {
+      var f = file.files[0]; if (!f) return;
+      msg.textContent = 'Reading ' + f.name + '…'; msg.className = 'sc-msg';
+      sqRead(f).then(function (res) { S.sq = res; S.ticks = {}; msg.textContent = ''; paint(); printBtn.disabled = false; },
+        function (e) { msg.textContent = e.message || String(e); msg.className = 'sc-msg err'; });
+    });
+
+    var WINECAT = /wine|sparkl|champagne|cava|prosecco|ros[eé]|\bred\b|\bwhite\b|orange|bottle|\bbtl|glass|\bbtg|by the|vino|vin\b|dessert|port\b|sake/i;
+    var NOTWINE = /cocktail|beer|draft|draught|food|kitchen|dessert menu|n\/?a\b|non.?alc|mocktail|coffee|tea\b|soda|merch|gift/i;
+    function build() {
+      var invWines = I.items.filter(function (it) { return it.category === 'bev' && it.active !== false && subOf(it) === 'wine'; });
+      var ents = [], byMenu = {};
+      invWines.forEach(function (it) {
+        var ml = C ? C.linksFor(it, list).filter(function (x) { return C.kindOf(x) === 'wine'; }) : [];
+        var e = { key: 'inv:' + it.id, it: it, menu: ml, sq: [], names: [showName(it)].concat(ml.map(function (x) { return x.name; })) };
+        ml.forEach(function (x) { byMenu[x.tab + '|' + x.name] = e; });
+        ents.push(e);
+      });
+      list.forEach(function (x) {
+        if (!C || C.kindOf(x) !== 'wine' || byMenu[x.tab + '|' + x.name]) return;
+        var e = { key: 'menu:' + x.name, it: null, menu: [x], sq: [], names: [x.name] }; byMenu[x.tab + '|' + x.name] = e; ents.push(e);
+      });
+      ents.forEach(function (e) { e.tok = e.names.map(sqToks); });
+      var byKey = {}; ents.forEach(function (e) { byKey[e.key] = e; });
+      var sqWine = [], sqOther = 0, maybes = [];
+      S.sq.items.forEach(function (q) {
+        q.tok = sqToks(q.name); q.match = null; q.maybe = null;
+        var lk = q.name.toLowerCase(), said = memo[lk];
+        if (said === 'none') { q.said = 'none'; }
+        else if (said && byKey[said]) { q.match = byKey[said]; q.said = 'yes'; }
+        else if (S.links[lk] && byKey['inv:' + S.links[lk]]) { q.match = byKey['inv:' + S.links[lk]]; q.said = 'link'; }
+        if (!q.match && q.said !== 'none') {
+          var best = null, second = 0;
+          ents.forEach(function (e) {
+            var sc = e.tok.reduce(function (b, t) { var x = sqScore(q.tok, t); return x.s > b.s || (x.s === b.s && (x.j || 0) > (b.j || 0)) ? x : b; }, { s: 0 });
+            var v = sc.s + (sc.j || 0) * 0.1 - (sc.yd ? 0.3 : 0);
+            if (!best || v > best.v) { if (best) second = Math.max(second, best.v); best = { e: e, v: v, sc: sc }; } else second = Math.max(second, v);
+          });
+          if (best && best.sc.s >= 0.8 && !best.sc.yd && best.v - second > 0.05) q.match = best.e;
+          else if (best && best.sc.s >= 0.5) q.maybe = best;
+        }
+        var isWine = q.match || q.maybe || (WINECAT.test(q.cat) && !NOTWINE.test(q.cat));
+        if (!isWine) { sqOther++; return; }
+        sqWine.push(q);
+        if (q.match) q.match.sq.push(q); else if (q.maybe) maybes.push(q);
+      });
+      return { ents: ents, sqWine: sqWine, sqOther: sqOther, maybes: maybes };
+    }
+    function prices(e) { var p = []; e.menu.forEach(function (x) { if (x.glass) p.push({ l: 'glass', v: x.glass }); var b = x.bottle || (!x.glass ? x.price : null); if (b) p.push({ l: 'bottle', v: b }); }); return p; }
+    function sqPrices(e) { var p = []; e.sq.forEach(function (q) { q.vars.forEach(function (v) { if (v.price != null) p.push({ l: v.v || 'Regular', v: v.price }); }); }); return p; }
+    function priceOff(e) {
+      var mp = prices(e), sp = sqPrices(e); if (!mp.length || !sp.length) return false;
+      return mp.some(function (a) { return !sp.some(function (b) { return Math.abs(b.v - a.v) < 0.5; }); });
+    }
+    function fmtP(p) { return p.map(function (x) { return '$' + (Math.round(x.v * 100) / 100) + ' ' + x.l; }).join(' · '); }
+    function lastSold(q) { return S.sold[q.name.toLowerCase()] || null; }
+    function staleDays() { return 60; }
+    function isStale(q) { var d = lastSold(q); return !d || d < iso(new Date(Date.now() - staleDays() * 864e5)); }
+    var R = null;
+    function paint() {
+      R = build();
+      var E = R.ents, inv = function (e) { return !!e.it; }, onM = function (e) { return e.menu.length > 0; }, inS = function (e) { return e.sq.length > 0; };
+      var all3 = E.filter(function (e) { return inv(e) && onM(e) && inS(e); });
+      var b = {
+        all: all3,
+        price: all3.filter(priceOff),
+        noMenu: E.filter(function (e) { return inv(e) && !onM(e) && inS(e); }),
+        noSq: E.filter(function (e) { return onM(e) && !inS(e); }),
+        noInv: E.filter(function (e) { return !inv(e) && onM(e) && inS(e); }),
+        invOnly: E.filter(function (e) { return inv(e) && !onM(e) && !inS(e); }),
+        sqOnly: R.sqWine.filter(function (q) { return !q.match && !q.maybe; })
+      };
+      R.b = b;
+      b.sqOnly.forEach(function (q) { if (S.ticks[q.name] == null) S.ticks[q.name] = isStale(q); });
+      var sort = function (a, c) { return a.names[0].localeCompare(c.names[0], undefined, { sensitivity: 'base' }); };
+      Object.keys(b).forEach(function (k) { if (k !== 'sqOnly') b[k].sort(sort); });
+      b.sqOnly.sort(function (a, c) { return a.name.localeCompare(c.name, undefined, { sensitivity: 'base' }); });
+      out.innerHTML = '';
+      out.appendChild(h('p', { cls: 'iv-sqsum', text: S.sq.items.length + ' items in the Square file' + (S.sq.archived ? ' (' + S.sq.archived + ' archived, left out)' : '') + ': ' + R.sqWine.length + (R.sqWine.length === 1 ? ' is a wine, ' : ' are wines, ') + R.sqOther + (R.sqOther === 1 ? ' is something else and isn’t checked. ' : ' are other things and aren’t checked. ') +
+        E.filter(inv).length + ' wines in the inventory, ' + E.filter(onM).length + ' on the wine list.' + (S.soldOk ? '' : ' (No Square sales are loaded in Product sales, so “last sold” isn’t shown.)') }));
+      if (R.maybes.length) out.appendChild(sec('Is this the same wine?', R.maybes.length + ' Square item' + (R.maybes.length === 1 ? ' looks' : 's look') + ' like a wine here but the names don’t match closely. Your answer is remembered.', R.maybes.map(function (q) {
+        var e = q.maybe.e;
+        return row(q.name, 'Square' + (q.cat ? ' · ' + q.cat : '') + '  ↔  ' + e.names[0] + (e.it ? ' (inventory)' : ' (wine list)') + (q.maybe.sc.yd ? ' · different vintage' : ''), [
+          h('button', { type: 'button', cls: 'ed-btn small', text: 'Same wine', on: { click: function () { answer(q, e); } } }),
+          h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Not the same', on: { click: function () { memo[q.name.toLowerCase()] = 'none'; remember(); paint(); } } })]);
+      }), 'warn', true));
+      out.appendChild(sec('In Square only: old wines to archive', b.sqOnly.length ? b.sqOnly.length + ' wine' + (b.sqOnly.length === 1 ? ' is' : 's are') + ' in Square but not in the inventory or on the wine list. Ticked ones go on the to-do list to archive' + (S.soldOk ? ' (ticked: not sold in the last ' + staleDays() + ' days).' : '.') : 'None.', b.sqOnly.map(function (q) {
+        var cb = h('input', { type: 'checkbox', 'aria-label': 'Archive ' + q.name }); cb.checked = !!S.ticks[q.name];
+        cb.addEventListener('change', function () { S.ticks[q.name] = cb.checked; });
+        var d = lastSold(q);
+        return row(h('label', { cls: 'iv-sqcb' }, [cb, ' ', q.name]), [q.cat, fmtP(q.vars.map(function (v) { return { l: v.v || 'Regular', v: v.price || 0 }; })), S.soldOk ? (d ? 'last sold ' + dayLabel(d) : 'no sales in the last year') : ''].filter(Boolean).join(' · '), [
+          pick(q)]);
+      }), b.sqOnly.length ? 'warn' : 'done', true));
+      out.appendChild(sec('On the wine list but not in Square', b.noSq.length ? 'Servers can’t ring these in. Add them to Square with the menu prices.' : 'None.', b.noSq.map(function (e) {
+        return row(e.names[0], [fmtP(prices(e)), e.it ? 'in the inventory' : 'not in the inventory either'].filter(Boolean).join(' · '));
+      }), b.noSq.length ? 'warn' : 'done', true));
+      out.appendChild(sec('Prices don’t match', b.price.length ? 'The wine list and Square have different prices.' : 'Every matched wine has the same price in Square and on the list.', b.price.map(function (e) {
+        return row(e.names[0], 'Wine list: ' + fmtP(prices(e)) + '  ·  Square: ' + fmtP(sqPrices(e)) + ' (' + e.sq.map(function (q) { return q.name; }).join(', ') + ')');
+      }), b.price.length ? 'warn' : 'done', true));
+      out.appendChild(sec('In the inventory and Square, but not on the wine list', b.noMenu.length ? 'Put it back on the list, or sell through what’s left and archive it in Square.' : 'None.', b.noMenu.map(function (e) {
+        var oh = onHandNow(e.it);
+        return row(h('button', { type: 'button', cls: 'iv-pastlink', text: showName(e.it), on: { click: function () { editItem(e.it); } } }), ['Square: ' + e.sq.map(function (q) { return q.name; }).join(', '), oh ? oh.n + ' on hand (' + dayLabel(oh.d) + ')' : 'never counted'].join(' · '), [
+          h('button', { type: 'button', cls: 'ed-btn small', text: '+ Add to the menu', on: { click: function () { var mm = modal('Put ' + showName(e.it) + ' on the menu', [addToMenuForm(e.it, function () { mm.close(); I.menuAll = C.menuList(menu()); list = I.menuAll; paint(); }, false)], [h('span', { cls: 'sc-sp' }), h('button', { type: 'button', cls: 'ed-btn small', text: 'Close', on: { click: function () { mm.close(); } } })]); } } })]);
+      }), b.noMenu.length ? 'warn' : 'done', true));
+      out.appendChild(sec('On the list and in Square, but not in the inventory', b.noInv.length ? 'These sell but are never counted. Add them to the inventory.' : 'None.', b.noInv.map(function (e) {
+        return row(e.names[0], 'Square: ' + e.sq.map(function (q) { return q.name; }).join(', '));
+      }), b.noInv.length ? 'warn' : 'done', true));
+      out.appendChild(sec('In the inventory only', b.invOnly.length ? 'Not on the list and not in Square: count them, then put them on the list or take them off the inventory.' : 'None.', b.invOnly.map(function (e) {
+        var oh = onHandNow(e.it);
+        return row(h('button', { type: 'button', cls: 'iv-pastlink', text: showName(e.it), on: { click: function () { editItem(e.it); } } }), oh ? oh.n + ' on hand (' + dayLabel(oh.d) + ')' : 'never counted');
+      }), b.invOnly.length ? 'warn' : 'done', true));
+      out.appendChild(sec('Matched everywhere', all3.length + ' wine' + (all3.length === 1 ? ' is' : 's are') + ' in the inventory, on the list and in Square.', all3.map(function (e) {
+        return row(e.names[0], 'Square: ' + e.sq.map(function (q) { return q.name; }).join(', ') + (e.sq.some(function (q) { return q.said === 'yes'; }) ? ' (you matched it)' : ''), [unmatch(e)]);
+      }), 'done', false));
+    }
+    function answer(q, e) {
+      memo[q.name.toLowerCase()] = e.key; remember();
+      if (e.it) {   // tie the Square name to the inventory item for Product sales too
+        var ups = q.vars.map(function (v) { return { key: (q.cat + '|' + q.name + '|' + (v.v || 'Regular')).toLowerCase(), kind: 'inv', ref: e.it.id, updated_at: new Date().toISOString() }; });
+        sb().from('sales_item_links').upsert(ups, { onConflict: 'key' }).then(function () {}, function () {});
+        S.links[q.name.toLowerCase()] = e.it.id;
+      }
+      paint();
+    }
+    function pick(q) {   // match a Square-only item by hand
+      var sel = h('select', { cls: 'iv-sqpick', 'aria-label': 'Match ' + q.name + ' to a wine' }, [h('option', { value: '', text: 'Same as…' })].concat(R.ents.slice().sort(function (a, c) { return a.names[0].localeCompare(c.names[0]); }).map(function (e) { return h('option', { value: e.key, text: e.names[0] + (e.it ? '' : ' (list only)') }); })));
+      sel.addEventListener('change', function () { var e = R.ents.filter(function (x) { return x.key === sel.value; })[0]; if (e) answer(q, e); });
+      return sel;
+    }
+    function unmatch(e) {
+      var mine = e.sq.filter(function (q) { return q.said === 'yes' || q.said === 'link'; });
+      if (!mine.length) return null;
+      return h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Not the same', on: { click: function () { mine.forEach(function (q) { memo[q.name.toLowerCase()] = 'none'; delete S.links[q.name.toLowerCase()]; }); remember(); paint(); } } });
+    }
+    function row(name, sub, acts) {
+      return h('div', { cls: 'iv-needrow' }, [h('div', null, [typeof name === 'string' ? h('b', { cls: 'iv-sqname', text: name }) : name, sub ? h('small', { text: sub }) : null]), acts && acts.filter(Boolean).length ? h('div', { cls: 'iv-needact' }, acts) : null]);
+    }
+    function sec(title, sub, kids, cls, open) {
+      var d = h('details', { cls: 'iv-sqsec ' + (cls || '') }, [h('summary', null, [h('b', { text: title }), h('span', { cls: 'iv-sqn', text: String(kids.length) }), h('small', { text: sub })]), h('div', { cls: 'iv-needrows' }, kids)]);
+      if (open && kids.length) d.open = true;
+      return d;
+    }
+    function printTodo() {
+      if (!R) return; var b = R.b, esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+      var arch = b.sqOnly.filter(function (q) { return S.ticks[q.name]; });
+      var part = function (t, rows) { return rows.length ? '<h2>' + esc(t) + ' <span>(' + rows.length + ')</span></h2><ul>' + rows.map(function (r) { return '<li><i></i>' + r + '</li>'; }).join('') + '</ul>' : ''; };
+      var html = '<!doctype html><html><head><meta charset="utf-8"><title>Square wine to-do</title><style>body{font:13px/1.4 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;margin:28px;color:#222}h1{font-size:20px;margin:0 0 4px}p{color:#666;margin:0 0 14px}h2{font-size:15px;margin:18px 0 6px;border-bottom:1px solid #ccc;padding-bottom:3px}h2 span{color:#888;font-weight:400}ul{list-style:none;padding:0;margin:0}li{padding:4px 0 4px 24px;position:relative;border-bottom:1px solid #eee;break-inside:avoid}li i{position:absolute;left:2px;top:6px;width:12px;height:12px;border:1.5px solid #555;border-radius:2px}small{color:#777}</style></head><body>' +
+        '<h1>Square wine to-do</h1><p>Eden · ' + esc(dayLabel(iso(new Date()))) + ' · archive old wines (don’t delete them, so their sales history stays)</p>' +
+        part('Archive in Square', arch.map(function (q) { var d = lastSold(q); return esc(q.name) + ' <small>' + esc([q.cat, S.soldOk ? (d ? 'last sold ' + dayLabel(d) : 'no sales in a year') : ''].filter(Boolean).join(' · ')) + '</small>'; })) +
+        part('Add to Square', b.noSq.map(function (e) { return esc(e.names[0]) + ' <small>' + esc(fmtP(prices(e))) + '</small>'; })) +
+        part('Fix the price in Square', b.price.map(function (e) { return esc(e.sq.map(function (q) { return q.name; }).join(', ')) + ' <small>list: ' + esc(fmtP(prices(e))) + ' · Square now: ' + esc(fmtP(sqPrices(e))) + '</small>'; })) +
+        part('Decide: back on the list, or sell through', b.noMenu.map(function (e) { var oh = onHandNow(e.it); return esc(showName(e.it)) + ' <small>' + esc(oh ? oh.n + ' on hand' : 'never counted') + '</small>'; })) +
+        part('Add to the inventory', b.noInv.map(function (e) { return esc(e.names[0]); })) +
+        part('In the inventory only: count, then keep or remove', b.invOnly.map(function (e) { return esc(showName(e.it)); })) +
+        '<script>window.onload=function(){setTimeout(function(){window.print()},250)}<\/script></body></html>';
+      var w = window.open('', '_blank'); if (!w) { status('Allow pop-ups to print the to-do list.', 'err'); return; }
+      w.document.open(); w.document.write(html); w.document.close();
+    }
+  }
   function wineCheck() {
     flush();
     var rows = I.counts.filter(function (c) { return c.category === 'bev' && c.counts && Object.keys(c.counts).length; })
