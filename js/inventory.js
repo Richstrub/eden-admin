@@ -329,6 +329,12 @@
       return;
     }
     if (I.page === 'overview') { renderOverview(wrap); return; }
+    if (I.page === 'winematch') {
+      if (!window.EdenWineMatch) { wrap.appendChild(h('p', { cls: 'sc-empty', text: 'The wine match page didn’t load. Reload the page.' })); return; }
+      window.EdenWineMatch.show(el, { h: h, sb: sb, status: status, stat: stat, menu: menu, items: function () { return I.items; }, subOf: subOf, onHandNow: onHandNow,
+        saveItems: saveItems, loadScript: loadScript, isMissing: isMissing, isPerm: isPerm, name: function () { return I.ctx && I.ctx.name; } });
+      return;
+    }
     var cat = catOf(I.cat), items = catItems();
     var counts = {}; CATS.forEach(function (c) { counts[c.id] = I.items.filter(function (it) { return it.category === c.id; }).length; });
 
@@ -341,6 +347,7 @@
         h('label', { cls: 'sc-f iv-date' }, [h('span', { text: 'Count date' }), date]),
         window.EdenInvoiceScan ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Scan invoice', title: 'Put an invoice’s prices into the inventory', on: { click: scanInvoice } }) : null,
         h('button', { type: 'button', cls: 'ed-btn small', text: 'Order list', on: { click: orderList } }),
+        I.cat === 'bev' ? h('a', { cls: 'ed-btn small', href: '#inventory/wine-match', text: 'Wine list ↔ Square', title: 'Match the wine list, the wine inventory and Square' }) : null,
       ])
     ]));
     if (I.cat === 'bev') {
@@ -2825,6 +2832,7 @@
         window.EdenInvoiceScan ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Scan invoice', title: 'Put an invoice’s prices into the inventory', on: { click: scanInvoice } }) : null,
         window.EdenInvoiceScan && window.EdenInvoiceScan.vendors ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Vendors', title: 'Spending and delivery charges by vendor, from scanned invoices', on: { click: function () { window.EdenInvoiceScan.vendors(scanApi()); } } }) : null,
         h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Enter monthly count', title: 'Type in the month’s count for Food, Dry goods and Beverages, then see the report', on: { click: monthlyStart } }),
+        h('a', { cls: 'ed-btn small', href: '#inventory/wine-match', text: 'Wine list ↔ Square', title: 'Match the wine list, the wine inventory and Square' }),
         h('button', { type: 'button', cls: 'ed-btn small', text: 'Print count sheet', on: { click: countSheet } }),
         h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Print this page', on: { click: function () { window.print(); } } })
       ])
@@ -3424,7 +3432,7 @@
       I.ctx = ctx; I.el = ctx.el;
       var pc = FROM_SLUG[ctx.sub || ''];
       if (pc && pc !== I.cat) { flush(); I.filter = ''; }
-      I.page = pc ? 'cat' : 'overview'; if (pc) I.cat = pc;
+      I.page = pc ? 'cat' : ctx.sub === 'wine-match' ? 'winematch' : 'overview'; if (pc) I.cat = pc;
       if (ctx.arg && /^drive/.test(ctx.arg) && window.EdenInvoiceScan) { var arg = ctx.arg; setTimeout(function () { window.EdenInvoiceScan.handleArg(scanApi(), arg); }, 0); }
       var openIt = function () {
         if (I.page !== 'cat') return Promise.resolve();
