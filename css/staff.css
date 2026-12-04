@@ -3915,3 +3915,4 @@ body.rp-open{overflow:hidden}
 .iv-restore{display:flex;flex-direction:column;gap:10px}
 .iv-resrow{border:1px solid #e3dccf;border-radius:8px;padding:10px 12px}
 .iv-rescheck{display:flex;gap:8px;align-items:center;font-weight:500;margin-bottom:6px}
+.iv-table textarea.iv-nameinp{field-sizing:content}

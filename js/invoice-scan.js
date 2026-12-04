@@ -31,6 +31,9 @@
   var UNIT = { cs: 'case', case: 'case', cases: 'case', ea: 'each', each: 'each', pc: 'each', pcs: 'each', piece: 'each', ct: 'each', lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb',
     oz: 'oz', btl: 'bottle', bottle: 'bottle', bottles: 'bottle', bt: 'bottle', bu: 'bunch', bunch: 'bunch', bn: 'bunch', dz: 'dozen', doz: 'dozen', dozen: 'dozen',
     gal: 'gal', gallon: 'gal', qt: 'qt', quart: 'qt', keg: 'keg', bx: 'box', box: 'box', bag: 'bag', bg: 'bag', pk: 'pack', pack: 'pack', can: 'can', roll: 'roll', rl: 'roll', sleeve: 'sleeve', slv: 'sleeve' };
+  // "KG" on a beer invoice means a keg, not kilograms
+  var BEERY = /\b(beer|ipa|lager|pils(ner)?|ale|stout|porter|sour|cider|seltzer|draught|draft|keg|sixtel|1\/6|1\/2\s*bbl)\b/i;
+  function kegKg(u, text) { return /^kgs?$/i.test(String(u || '').trim()) && BEERY.test(String(text || '')); }
   function canon(u) { var k = norm(u).replace(/\s/g, ''); return UNIT[k] || UNIT[k.replace(/s$/, '')] || k; }
   // a measurement as typed: lower case, singular, the usual spellings
   function normU(u) { u = String(u || '').toLowerCase().trim().replace(/\s+/g, ' '); u = /(ch|sh|x)es$/.test(u) ? u.slice(0, -2) : /[^s]s$/.test(u) && u.length > 2 ? u.slice(0, -1) : u; return u.replace('#', 'lb').replace(/^(ea|ct|count|pc|piece)$/, 'each').replace(/^(dz|doz)$/, 'dozen').replace(/^(gram|gr)$/, 'g').replace(/^pound$/, 'lb').replace(/^(kilo|kilogram)$/, 'kg').replace(/^ounce$/, 'oz'); }
@@ -455,13 +458,13 @@
     // what kind of item a line is, for its size boxes: food, wine & liquor, coffee & tea, or other drinks
     function kindOf(L, it) {
       if (!it && L.item === '__new' && L.newKind === 'na') return COFFEE_RE.test(L.description) ? 'coffee' : 'other';   // coffee and tea by weight; soda, juice, water by the case
-      if (!it && L.item === '__new' && L.newKind === 'beer' && (KEG_RE.test(L.description + ' ' + (L.pack || '')) || /keg/i.test(L.unit || ''))) return 'keg';
+      if (!it && L.item === '__new' && L.newKind === 'beer' && (KEG_RE.test(L.description + ' ' + (L.pack || '')) || /keg/i.test(L.unit || '') || kegKg(L.unit, L.description + ' ' + (L.pack || '')))) return 'keg';
       if (!it && L.item === '__new' && L.newKind && NEW_AS[L.newKind]) return NEW_AS[L.newKind].recv;
       var x = it || { category: catGuess(L) }, cat = x.category, sec = String((x && x.section) || '') + ' ' + L.description;
       if (cat === 'paper') return 'food';   // paper goods: a case of so many
       if (cat !== 'bev') return 'food';
       if (/coffee|tea\b|espresso|matcha/i.test(sec)) return 'coffee';
-      if (/keg/i.test((it && it.unit) || L.unit || '') || (/draught|draft|keg/i.test(sec) && !/\bcans?\b/i.test(sec)) || KEG_RE.test(L.description)) return 'keg';   // draught beer: by the keg, priced down to the pint
+      if (/keg/i.test((it && it.unit) || L.unit || '') || kegKg((it && it.unit) || L.unit, L.description + ' ' + sec + ' ' + ((it && it.section) || '')) || (/draught|draft|keg/i.test(sec) && !/\bcans?\b/i.test(sec)) || KEG_RE.test(L.description)) return 'keg';   // draught beer: by the keg, priced down to the pint
       if (/beer|draught|draft|ipa|lager|pils|stout|cider|seltzer|soda|soft|juice|water|tonic|ginger|cola|can\b|keg/i.test(sec)) return 'other';
       return 'wine';
     }
@@ -788,7 +791,7 @@
           var as = NEW_AS[L.newKind] || null;
           if (as && L.newKind === 'na' && COFFEE_RE.test(L.description)) as = { cat: 'bev', section: 'Coffee & tea', recv: 'coffee' };
           if (as && L.newKind === 'beer' && L.keg) as = { cat: 'bev', section: 'Draught beer', recv: 'keg' };
-          it = Object.assign({ id: A.uid(), category: as ? as.cat : newCat || catGuess(L), section: as ? as.section : '', name: L.description, unit: L.setUnit || (as && as.recv === 'wine' ? 'bottle' : L.keg ? 'keg' : canon(L.unit)), pack: L.setUnit ? '' : L.pack || '', vendor: vendor, par: null, cost: c, sort: 0 }, orderInfo(L, null));
+          it = Object.assign({ id: A.uid(), category: as ? as.cat : newCat || catGuess(L), section: as ? as.section : '', name: L.description, unit: L.setUnit || (as && as.recv === 'wine' ? 'bottle' : L.keg || kegKg(L.unit, L.description + ' ' + ((as && as.section) || '') + ' ' + (L.newKind || '')) ? 'keg' : canon(L.unit)), pack: L.setUnit ? '' : L.pack || '', vendor: vendor, par: null, cost: c, sort: 0 }, orderInfo(L, null));
           if (L.ingName && it.category === 'food') it.ingredient = L.ingName;
           if (L.section != null && it.category === 'food') it.section = L.section;
           if (!L.wine && (L.newKind === 'wine' || L.newKind === 'spirits') && L.newName) it.name = L.newName;   // a new bottle, named as typed

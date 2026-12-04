@@ -162,6 +162,8 @@
   /* ---------- data ---------- */
   function load() {
     I.loading = true;
+    // price alerts, invoice lines and invoices don't need the items: fetch them alongside, not after
+    var early = Promise.all([loadAlerts(), loadInvLines(), loadMatch()]);
     return Promise.all([
       sb().from('inventory_items').select('*').order('section').then(function (r) { if (r.error) throw r.error; return r.data || []; }),
       sb().from('inventory_counts').select('*').order('count_date', { ascending: false }).then(function (r) { if (r.error) throw r.error; return r.data || []; }),
@@ -179,11 +181,14 @@
       I.items = res[0]; I.counts = res[1]; I.orderCols = res[2]; I.costCols = res[3]; I.loaded = true; I.missing = false; I.loading = false;
       if (res[4] && window.EdenCosting) window.EdenCosting.setSettings(res[4]);
       // soft drinks, juice, coffee and tea moved from Food to Beverages → N/A
+      // beer counted in "kg" came from invoices where KG means keg: count it by the keg (5.16 gal)
+      var kegs = I.items.filter(function (it) { return it.category === 'bev' && /^kgs?$/i.test(String(it.unit || '').trim()) && (subOf(it) === 'beer' || /beer|draught|draft|keg/i.test(it.section || '')); });
+      if (kegs.length) { kegs.forEach(function (it) { it.unit = 'keg'; if (!/gal/i.test(it.pack || '')) it.pack = '5.16 gal' + (it.pack ? ' ' + it.pack : ''); }); saveItems(kegs).then(function () { status(kegs.length + ' beer' + (kegs.length === 1 ? ' was' : 's were') + ' set to count in kg; now counted by the keg (5.16 gal).', 'ok'); }, function () {}); }
       var move = I.items.filter(function (it) { return it.category === 'food' && NA_RE.test(String(it.section || '')); });
       if (move.length) { move.forEach(function (it) { it.category = 'bev'; }); saveItems(move).then(function () { status('Moved ' + move.length + ' soft drink, juice, coffee and tea item' + (move.length === 1 ? '' : 's') + ' to Beverages → N/A.', 'ok'); }, function () {}); }
       I.settingsOn = !!res[4];
       I.vendCol = !!(res[4] && 'vendors' in res[4]); I.vendInfo = (res[4] && res[4].vendors && typeof res[4].vendors === 'object') ? res[4].vendors : {};
-      return Promise.all([loadAlerts(), loadAudit(), loadInvLines(), loadMatch()]);
+      return Promise.all([early, loadAudit()]);
     }, function (e) {
       I.loading = false; I.loaded = true;
       if (isMissing(e)) I.missing = true;
@@ -191,6 +196,7 @@
     });
   }
   function saveItems(list) {
+    I._vl = null; I._vcat = null;
     return sb().from('inventory_items').upsert(list.map(function (it) {
       var row = { id: it.id, category: it.category, section: it.section || '', name: it.name, unit: it.unit || '', pack: it.pack || '', vendor: it.vendor || '', par: it.par, cost: it.cost, sort: it.sort || 0, active: it.active !== false };
       if (I.orderCols) { row.order_unit = it.order_unit || ''; row.per_case = it.per_case == null || it.per_case === '' ? null : +it.per_case; }   // supabase/invoice-vendors.sql
@@ -308,6 +314,7 @@
 
   /* ---------- rendering ---------- */
   function render() {
+    I._vl = null; I._vcat = null;   // vendor lists are worked out once per draw
     var oldSc = I.el && I.el.querySelector('.iv-scroll'); I.scPos = oldSc ? [oldSc.scrollTop, oldSc.scrollLeft] : I.scPos;
     var el = I.el; if (!el) return;
     var keep = document.activeElement && el.contains(document.activeElement) && document.activeElement.getAttribute('data-oh');
@@ -883,6 +890,10 @@
   window.EdenConfirmNewVendor = confirmNewVendor;
   // every vendor: on items, scanned invoices, prices typed in on the inventory sheet, and ones added on the Vendors card; A–Z
   function vendorList() {
+    if (I._vl) return I._vl.slice();
+    I._vl = vendorListRaw(); return I._vl.slice();
+  }
+  function vendorListRaw() {
     var typed = []; Object.keys(I.priceHist || {}).forEach(function (k) { (I.priceHist[k] || []).forEach(function (p) { if (p && p.vendor) typed.push(p.vendor); }); });
     return uniq(I.items.map(function (x) { return x.vendor; }).concat((I.invoices || []).map(function (v) { return v.vendor; }), typed, Object.keys(I.vendInfo || {})).map(function (v) { return String(v || '').trim(); }))
       .sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: 'base' }); });
@@ -905,10 +916,12 @@
       var r = rcvSel.value;
       if (r === cu) return 1;
       if (GRAMS[r] && GRAMS[cu]) return GRAMS[r] / GRAMS[cu];
+      var kg = kegGal(); if (r === 'keg' && cu === 'gal') return kg; if (r === 'gal' && cu === 'keg') return 1 / kg;
       var n = num(f.per.value); return n > 0 ? n : null;
     }
+    function kegGal() { var C = window.EdenCosting; return C && C.kegOz ? C.kegOz(it) / 128 : 5.16; }
     function paint() {
-      var r = rcvSel.value, conv = r === cu || (GRAMS[r] && GRAMS[cu]);
+      var r = rcvSel.value, conv = r === cu || (GRAMS[r] && GRAMS[cu]) || (r === 'keg' && cu === 'gal') || (r === 'gal' && cu === 'keg');
       perWrap.hidden = !!conv; perLbl.textContent = 'How many ' + cu + ' in one ' + r;
       var p = num(f.price.value), k = perUnit();
       out.textContent = p != null && k ? '= ' + money(p / k) + ' per ' + cu + (hasCost(it) ? ' (now ' + money(+it.cost) + ')' : '') : p != null ? 'Fill in how many ' + cu + ' come in one ' + r + '.' : '';
@@ -1037,6 +1050,21 @@
     });
     return inp;
   }
+  // grow each name box to fit its text. Browsers that can do it in CSS (field-sizing) need nothing; otherwise every box is
+  // measured in ONE pass per frame (all heights cleared, then all read, then all set) instead of a page layout per row.
+  var FIELD_SIZING = !!(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+  var fitQ = [], fitT = 0;
+  function fitNow(inp) { if (FIELD_SIZING) return; inp.style.height = 'auto'; inp.style.height = inp.scrollHeight + 'px'; }
+  function fitBox(inp) {
+    if (FIELD_SIZING) return;
+    fitQ.push(inp);
+    if (!fitT) fitT = requestAnimationFrame(function () {
+      var q = fitQ.filter(function (x) { return x.isConnected; }); fitQ = []; fitT = 0;
+      q.forEach(function (x) { x.style.height = 'auto'; });
+      var hs = q.map(function (x) { return x.scrollHeight; });
+      q.forEach(function (x, i) { x.style.height = hs[i] + 'px'; });
+    });
+  }
   function nameInput(it) {
     var field = nameField(it);
     var used = recipesFor(it.id).map(function (x) { return x.name; }).join(', ');
@@ -1044,10 +1072,10 @@
     var inp = h('textarea', { cls: 'iv-nameinp', rows: '1', placeholder: it.name, 'aria-label': 'Item name: ' + it.name, autocomplete: 'off', spellcheck: 'false',
       title: used ? 'Used in: ' + used : 'Type your name for this item' });
     inp.value = showName(it);
-    var fit = function () { inp.style.height = 'auto'; inp.style.height = inp.scrollHeight + 'px'; };
-    inp.addEventListener('input', fit);
-    requestAnimationFrame(fit);
-    if (window.ResizeObserver) new ResizeObserver(function () { if (inp.isConnected) fit(); }).observe(inp);
+    var fit = function () { fitBox(inp); };
+    inp.addEventListener('input', function () { fitNow(inp); });
+    fit();
+    if (window.ResizeObserver && !FIELD_SIZING) { var lastW = 0; new ResizeObserver(function (en) { var w = Math.round(en[0].contentRect.width); if (w !== lastW && inp.isConnected) { lastW = w; fit(); } }).observe(inp); }
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { inp.value = showName(it); inp.blur(); } });
     inp.addEventListener('change', function () {
       var v = inp.value.trim().replace(/\s+/g, ' ');
@@ -2473,6 +2501,7 @@
   /* ---------- Vendors: everyone the inventory buys from, with contact details; rename, combine, add, remove ---------- */
   var VFIELDS = [['rep', 'Sales rep'], ['phone', 'Phone'], ['email', 'Email'], ['site', 'Ordering website'], ['account', 'Account #'], ['order_days', 'Order by (days and cutoff)'], ['delivery', 'Delivery days'], ['minimum', 'Order minimum'], ['notes', 'Notes']];
   function saveVendInfo(next) {
+    I._vl = null; I._vcat = null;
     if (!I.vendCol) return Promise.reject({ missing: true });
     return sb().from('inventory_settings').update({ vendors: next, updated_at: new Date().toISOString() }).eq('id', 1).then(function (r) { if (r.error) throw r.error; I.vendInfo = next; });
   }
@@ -2480,9 +2509,13 @@
   // a vendor's category: the one you picked, else what most of its items are (items it's set on, then items it's priced on), else Other
   function vendCat(v) {
     var set = ((I.vendInfo || {})[v] || {}).cat; if (set) return set;
-    var n = { food: 0, paper: 0, bev: 0 };
-    I.items.forEach(function (it) { if (it.vendor === v && n[it.category] != null) n[it.category] += 2; });
-    Object.keys(I.priceHist || {}).forEach(function (id) { if ((I.priceHist[id] || []).some(function (p) { return p && p.vendor === v; })) { var it = I.items.filter(function (x) { return x.id === id; })[0]; if (it && n[it.category] != null) n[it.category]++; } });
+    if (!I._vcat) {   // one pass over the items and price history for every vendor, not one per vendor
+      var idx = {}, byId = {}, add = function (vn, cat, w) { if (!vn || !cat) return; var e = idx[vn] || (idx[vn] = { food: 0, paper: 0, bev: 0 }); if (e[cat] != null) e[cat] += w; };
+      I.items.forEach(function (it) { byId[it.id] = it; add(it.vendor, it.category, 2); });
+      Object.keys(I.priceHist || {}).forEach(function (id) { var it = byId[id]; if (!it) return; var seen = {}; (I.priceHist[id] || []).forEach(function (p) { if (p && p.vendor && !seen[p.vendor]) { seen[p.vendor] = 1; add(p.vendor, it.category, 1); } }); });
+      I._vcat = idx;
+    }
+    var n = I._vcat[v] || { food: 0, paper: 0, bev: 0 };
     var best = 'other', bn = 0; ['bev', 'food', 'paper'].forEach(function (k) { if (n[k] > bn) { bn = n[k]; best = k; } });
     return best;
   }
