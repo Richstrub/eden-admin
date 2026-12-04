@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var W = { api: null, data: null, loaded: false, loading: false, missing: false, local: false, view: 'inv', saveT: null, q: '', invTick: {}, editKey: null, showDone: false };
+  var W = { api: null, data: null, loaded: false, loading: false, missing: false, local: false, view: 'rec', saveT: null, q: '', invTick: {}, editKey: null, showDone: false, rq: '', rf: 'todo', openId: null, ddq: '', recEdit: null };
   var LS = 'eden-wine-match';
 
   /* ---------- matching ---------- */
@@ -294,6 +294,8 @@
     var wrap = h('div', { cls: 'iv-in wm' }); el.appendChild(wrap);
     if (!W.loaded) { wrap.appendChild(h('p', { cls: 'sc-empty', text: 'Loading…' })); return; }
     var B = build(), sq = W.data.square;
+    if (W.view === 'rec') { drawRec(wrap, B); window.scrollTo(0, keepY); return; }
+    wrap.appendChild(h('p', { cls: 'wm-backrec' }, h('button', { type: 'button', cls: 'wm-fix', text: '← Back to the wine reconciliation', on: { click: function () { W.view = 'rec'; draw(); } } })));
     var file = h('input', { type: 'file', accept: '.xlsx,.xls,.csv', hidden: true, on: { change: function () { if (file.files[0]) importSquare(file.files[0]); file.value = ''; } } });
     wrap.appendChild(h('div', { cls: 'iv-titlebar' }, [
       h('div', null, [h('p', { cls: 'sc-eyebrow' }, h('a', { href: '#inventory', cls: 'iv-back', text: '← Inventory' })), h('h1', { cls: 'sc-week', text: 'Wine list ↔ Square' })]),
@@ -573,6 +575,190 @@
         return h('tr', { 'data-find': norm(x.l.name) }, [nameCell(x), h('td', null, invPickSel(x))]);
       }))))]));
     return h('div', null, kids);
+  }
+
+  /* ---------- Wine reconciliation (the page's main view): every wine in the inventory, its wine-list name, its Square name ----------
+   * Four steps per wine, shown as a strip on the left and summed in the progress bar:
+   *   1 Menu   linked to a wine on the wine list (or marked "not on the wine list")
+   *   2 Name   the inventory name is the wine list's name, vintage included
+   *   3 Square its Square item is confirmed (filled in later, from a Square export)
+   *   4 Bin    its bin number (filled in later, with the new bin system) */
+  var STEPS = [['menu', 'Menu'], ['name', 'Name'], ['square', 'Square'], ['bin', 'Bin']];
+  function recRows(B) {
+    var C = window.EdenCosting, menuAll = C ? C.menuList(W.api.menu()) : [], notOn = (W.data && W.data.notOnMenu) || {}, picks = (W.data && W.data.picks) || {};
+    var byKey = {}; B.L.forEach(function (l) { byKey[l.m.tab + '|' + l.m.name + '|' + (l.m.desc || '')] = l; });
+    var rowOf = {}; B.rows.forEach(function (r) { rowOf[r.l.key] = r; });
+    var claimed = {};
+    var rows = wineItems().map(function (it) {
+      var links = (C ? C.linksFor(it, menuAll) : []).map(function (m) { return byKey[m.tab + '|' + m.name + '|' + (m.desc || '')]; }).filter(Boolean);
+      links.forEach(function (l) { claimed[l.key] = (claimed[l.key] || []).concat([it]); });
+      return { it: it, l: links[0] || null, more: links.slice(1), not: !!notOn[it.id], oh: W.api.onHandNow(it) };
+    });
+    // a suggestion for unlinked wines: the closest wine on the list that no other inventory item has
+    var pairs = [];
+    rows.forEach(function (x, i) { if (x.l || x.not) return; B.L.forEach(function (l) { if (claimed[l.key]) return; var sc = B.score(x.it.name, l.name) - penalty(l, x.it.name); if (sc >= MIN) pairs.push({ sc: sc, i: i, l: l }); }); });
+    var took = {};
+    pairs.sort(function (a, b) { return b.sc - a.sc; }).forEach(function (p) { var x = rows[p.i]; if (x.sug || took[p.l.key]) return; x.sug = p.l; x.sugSc = p.sc; took[p.l.key] = 1; });
+    rows.forEach(function (x) {
+      var r = x.l ? rowOf[x.l.key] : null, pk = x.l ? picks[x.l.key] || {} : {};
+      x.sq = r && r.bottle && r.bottle.s ? r.bottle.s : r && r.glass && r.glass.s ? r.glass.s : null;
+      x.sqOk = !!(x.l && (pk.bottle && pk.bottle !== 'none' || pk.glass && pk.glass !== 'none'));
+      x.shared = x.l ? (claimed[x.l.key] || []).filter(function (o) { return o !== x.it; }) : [];
+      x.done = {
+        menu: !!x.l || x.not,
+        name: x.not || (!!x.l && norm(x.it.name) === norm(x.l.name)),
+        square: !x.not && x.sqOk,
+        bin: !!(x.it.bin || x.it.bin_no)
+      };
+      x.n = STEPS.filter(function (s) { return x.done[s[0]]; }).length;
+    });
+    return rows.sort(function (a, b) { return String(a.it.section || '').localeCompare(String(b.it.section || '')) || a.it.name.localeCompare(b.it.name); });
+  }
+  function setMenuLink(x, l) {
+    var it = x.it;
+    W.data.notOnMenu = W.data.notOnMenu || {};
+    if (l === 'not') { it.menu_refs = []; W.data.notOnMenu[it.id] = 1; }
+    else if (l === null) { it.menu_refs = []; delete W.data.notOnMenu[it.id]; }
+    else { it.menu_refs = [{ tab: l.m.tab, name: l.m.name, desc: l.m.desc || '' }]; delete W.data.notOnMenu[it.id]; }
+    save(); W.openId = null; W.ddq = '';
+    W.api.saveItems([it]).then(function () {
+      W.api.status(l === 'not' ? it.name + ': marked not on the wine list.' : l === null ? 'Link removed.' : 'Linked ' + it.name + ' to the wine list.', 'ok'); draw();
+    }, function (e) { W.api.status(W.api.isPerm(e) ? 'Your role can’t change the inventory.' : 'Couldn’t save the link. Run supabase/inventory-costing.sql if you haven’t, then try again.', 'err'); draw(); });
+  }
+  function useMenuName(x) {
+    var it = x.it, old = it.name; it.name = x.l.name;
+    W.api.saveItems([it]).then(function () { W.api.status('Renamed to “' + it.name + '”.', 'ok'); draw(); }, function (e) { it.name = old; W.api.status(W.api.isPerm(e) ? 'Your role can’t change the inventory.' : 'Couldn’t rename it. Try again.', 'err'); draw(); });
+  }
+  function stepStrip(x) {
+    var h = W.api.h;
+    return h('div', { cls: 'wm-steps', title: STEPS.map(function (s) { return s[1] + ': ' + (x.done[s[0]] ? 'done' : 'to do'); }).join(' · '), 'aria-label': x.n + ' of 4 steps done' }, [
+      h('div', { cls: 'wm-segs' }, STEPS.map(function (s) { return h('span', { cls: 'wm-seg' + (x.done[s[0]] ? ' on' : '') + (s[0] === 'square' || s[0] === 'bin' ? ' later' : '') }); })),
+      h('small', { text: x.n === 4 ? 'Done' : x.n + ' of 4' })]);
+  }
+  // the wine-list column: the linked wine, or a search box over every wine on the list
+  function menuCell(x, B) {
+    var h = W.api.h, it = x.it;
+    if (W.openId === it.id) return h('td', { cls: 'wm-ddcell' }, menuPicker(x, B));
+    var kids = [];
+    if (x.not) kids.push(h('span', { cls: 'wm-not', text: 'Not on the wine list' }));
+    else if (x.l) {
+      kids.push(h('b', { text: x.l.name }), h('small', { text: [x.l.group, x.l.glass != null ? money(x.l.glass) + ' gl' : '', x.l.bottle != null ? money(x.l.bottle) + (x.l.half ? ' ½ btl' : ' btl') : ''].filter(Boolean).join(' · ') }));
+      if (x.shared.length) kids.push(h('small', { cls: 'iv-warn', text: 'Also linked to: ' + x.shared.map(function (o) { return o.name; }).join(', ') }));
+      if (x.more.length) kids.push(h('small', { cls: 'iv-warn', text: 'Also linked to the menu’s ' + x.more.map(function (l) { return l.name; }).join(', ') }));
+    } else if (x.sug) {
+      kids.push(h('div', { cls: 'wm-sug' }, [h('span', { text: x.sug.name }), h('small', { text: 'Suggested · ' + x.sug.group })]),
+        h('button', { type: 'button', cls: 'ed-btn small', text: 'Use this', on: { click: function () { setMenuLink(x, x.sug); } } }));
+    } else kids.push(h('span', { cls: 'iv-muted', text: 'Not linked yet' }));
+    var acts = [h('button', { type: 'button', cls: 'wm-fix', text: x.l || x.not ? 'Change' : 'Search the wine list', on: { click: function () { W.openId = it.id; W.ddq = ''; draw(); } } })];
+    if (x.l && !x.done.name) acts.push(h('button', { type: 'button', cls: 'wm-fix', text: 'Use this name in the inventory', title: 'Rename the inventory item to the wine list’s name', on: { click: function () { useMenuName(x); } } }),
+      h('button', { type: 'button', cls: 'wm-fix', text: 'Fix both names…', title: 'Type the correct name once: saved on the wine list and on the inventory item', on: { click: function () { W.recEdit = it.id; draw(); } } }));
+    if (x.l && W.recEdit === it.id) {
+      var inp = h('textarea', { cls: 'wm-fixinp', rows: '2', 'aria-label': 'Correct name' }); inp.value = x.l.name;
+      setTimeout(function () { inp.focus(); }, 0);
+      kids.push(inp, h('small', { text: 'Saved on the wine list (the website) and on this inventory item.' }), h('div', { cls: 'wm-fixbtns' }, [
+        h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Save to both', on: { click: function () { W.recEdit = null; fixName({ l: x.l, it: it }, inp.value); } } }),
+        h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Start from the inventory name', on: { click: function () { inp.value = it.name; inp.focus(); } } }),
+        h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Cancel', on: { click: function () { W.recEdit = null; draw(); } } })]));
+    } else kids.push(h('div', { cls: 'wm-acts' }, acts));
+    return h('td', null, kids);
+  }
+  function menuPicker(x, B) {
+    var h = W.api.h, it = x.it, claimed = {};
+    W._rec.forEach(function (o) { if (o.l && o.it !== it) claimed[o.l.key] = o.it.name; });
+    var inp = h('input', { type: 'search', cls: 'wm-ddin', placeholder: 'Type part of the name, producer, grape or vintage…', value: W.ddq, 'aria-label': 'Search the wine list' });
+    var list = h('div', { cls: 'wm-ddlist', role: 'listbox' });
+    function fill() {
+      var q = norm(inp.value), qt = q ? q.split(' ') : [];
+      var cands = B.L.map(function (l) { return { l: l, sc: B.score(q || it.name, l.name) }; }).filter(function (c) {
+        if (!qt.length) return true; var hay = norm(c.l.name + ' ' + c.l.group + ' ' + (c.l.m.desc || '')); return qt.every(function (t) { return hay.indexOf(t) >= 0; });
+      }).sort(function (a, b) { return b.sc - a.sc || a.l.name.localeCompare(b.l.name); }).slice(0, 40);
+      list.innerHTML = '';
+      cands.forEach(function (c, i) {
+        var o = h('button', { type: 'button', cls: 'wm-ddopt' + (i === 0 ? ' first' : ''), role: 'option' }, [h('span', { text: c.l.name }),
+          h('small', { text: [c.l.group, c.l.glass != null ? money(c.l.glass) + ' gl' : '', c.l.bottle != null ? money(c.l.bottle) + ' btl' : '', claimed[c.l.key] ? 'already linked to ' + claimed[c.l.key] : ''].filter(Boolean).join(' · ') })]);
+        o.addEventListener('click', function () { setMenuLink(x, c.l); });
+        list.appendChild(o);
+      });
+      if (!cands.length) list.appendChild(h('p', { cls: 'iv-muted wm-ddnone', text: 'No wine on the list matches “' + inp.value + '”.' }));
+    }
+    inp.addEventListener('input', function () { W.ddq = inp.value; fill(); });
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { W.openId = null; draw(); }
+      if (e.key === 'Enter') { e.preventDefault(); var f = list.querySelector('.wm-ddopt'); if (f) f.click(); }
+    });
+    fill(); setTimeout(function () { inp.focus(); }, 0);
+    return h('div', { cls: 'wm-dd' }, [inp, list, h('div', { cls: 'wm-fixbtns' }, [
+      h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Not on the wine list', title: 'This wine isn’t sold from the list (stock, cellar, events…)', on: { click: function () { setMenuLink(x, 'not'); } } }),
+      x.l || x.not ? h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Remove link', on: { click: function () { setMenuLink(x, null); } } }) : null,
+      h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Cancel', on: { click: function () { W.openId = null; draw(); } } })])]);
+  }
+  function squareCell(x) {
+    var h = W.api.h;
+    if (x.not) return h('td', null, h('small', { cls: 'iv-muted', text: '—' }));
+    if (x.sq) return h('td', null, [h('span', { cls: x.sqOk ? '' : 'wm-guesstext', text: x.sq.name }), h('small', { text: (x.sqOk ? 'Confirmed' : 'Suggested') + (x.sq.price != null ? ' · ' + money(x.sq.price) : '') })]);
+    return h('td', null, h('small', { cls: 'iv-muted', text: 'Later' }));
+  }
+  var RF = [['todo', 'To do'], ['nomenu', 'Not linked to the menu'], ['name', 'Name differs'], ['done', 'Menu & name done'], ['not', 'Not on the wine list'], ['all', 'All']];
+  function drawRec(wrap, B) {
+    var h = W.api.h, rows = recRows(B); W._rec = rows;
+    var N = rows.length || 1, tot = { menu: 0, name: 0, square: 0, bin: 0 }, steps = 0;
+    rows.forEach(function (x) { STEPS.forEach(function (s) { if (x.done[s[0]]) { tot[s[0]]++; steps++; } }); });
+    var pct = Math.round(100 * steps / (N * STEPS.length)), full = rows.filter(function (x) { return x.n === 4; }).length;
+    wrap.appendChild(h('div', { cls: 'iv-titlebar' }, [
+      h('div', null, [h('p', { cls: 'sc-eyebrow' }, h('a', { href: '#inventory', cls: 'iv-back', text: '← Inventory' })), h('h1', { cls: 'sc-week', text: 'Wine reconciliation' })]),
+      h('div', { cls: 'iv-tools' }, [
+        h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Square matching tools', title: 'Load a Square export and match it to the wine list', on: { click: function () { W.view = 'look'; draw(); } } }),
+        h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Print', on: { click: function () { window.print(); } } })])]));
+    if (W.missing) wrap.appendChild(h('p', { cls: 'wm-note', text: 'One-time setup: run supabase/wine-match.sql in Supabase so “not on the wine list” marks are shared. Until then they’re kept on this computer only.' }));
+    // the progress bar: every wine × 4 steps
+    wrap.appendChild(h('div', { cls: 'wm-prog' }, [
+      h('div', { cls: 'wm-progtop' }, [h('b', { text: pct + '% done' }), h('span', { text: full + ' of ' + rows.length + ' wines fully matched' })]),
+      h('div', { cls: 'wm-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, STEPS.map(function (s) {
+        return h('span', { cls: 'wm-bar-' + s[0], style: 'width:' + (100 * tot[s[0]] / (N * STEPS.length)) + '%' });
+      })),
+      h('div', { cls: 'wm-proglegend' }, STEPS.map(function (s) {
+        return h('span', null, [h('i', { cls: 'wm-key wm-bar-' + s[0] }), s[1] + ' ' + tot[s[0]] + '/' + rows.length + (s[0] === 'square' || s[0] === 'bin' ? ' (later)' : '')]);
+      }))]));
+    var cnt = {
+      todo: rows.filter(function (x) { return !x.done.menu || !x.done.name; }).length,
+      nomenu: rows.filter(function (x) { return !x.done.menu; }).length,
+      name: rows.filter(function (x) { return x.l && !x.done.name; }).length,
+      done: rows.filter(function (x) { return x.done.menu && x.done.name && !x.not; }).length,
+      not: rows.filter(function (x) { return x.not; }).length, all: rows.length };
+    wrap.appendChild(h('div', { cls: 'iv-subtabs', role: 'tablist' }, RF.map(function (f) {
+      return h('button', { type: 'button', role: 'tab', 'aria-selected': W.rf === f[0] ? 'true' : 'false', on: { click: function () { W.rf = f[0]; W.openId = null; draw(); } } }, [f[1], h('span', { text: String(cnt[f[0]]) })]);
+    })));
+    var find = h('input', { type: 'search', cls: 'iv-find', placeholder: 'Find a wine…', value: W.rq, 'aria-label': 'Find a wine' });
+    var sug = rows.filter(function (x) { return x.sug && !x.l && !x.not && x.sugSc >= 0.75; });
+    wrap.appendChild(h('div', { cls: 'iv-bar' }, [h('div', { cls: 'iv-findwrap' }, [find]),
+      sug.length ? h('button', { type: 'button', cls: 'ed-btn small', text: 'Use ' + sug.length + ' close suggestions', title: 'Link every unlinked wine whose suggestion is a close match. Check the rest one by one.', on: { click: function () {
+        if (!window.confirm('Link ' + sug.length + ' inventory wines to their suggested wine on the list? You can change any of them afterwards.')) return;
+        sug.forEach(function (x) { x.it.menu_refs = [{ tab: x.sug.m.tab, name: x.sug.m.name, desc: x.sug.m.desc || '' }]; });
+        W.api.saveItems(sug.map(function (x) { return x.it; })).then(function () { W.api.status(sug.length + ' wines linked.', 'ok'); draw(); }, function (e) { W.api.status(W.api.isPerm(e) ? 'Your role can’t change the inventory.' : 'Couldn’t save the links. Try again.', 'err'); draw(); });
+      } } }) : null,
+      h('span', { cls: 'iv-hint', text: 'Link each inventory wine to its wine on the list, then make the names match. Square names and bin numbers come next.' })]));
+    var show = rows.filter(function (x) {
+      var f = W.rf;
+      if (f === 'todo') return !x.done.menu || !x.done.name;
+      if (f === 'nomenu') return !x.done.menu;
+      if (f === 'name') return x.l && !x.done.name;
+      if (f === 'done') return x.done.menu && x.done.name && !x.not;
+      if (f === 'not') return x.not;
+      return true;
+    });
+    if (!rows.length) { wrap.appendChild(h('p', { cls: 'sc-empty', text: 'No wines in the inventory yet. Add them on the Beverages page.' })); return; }
+    if (!show.length) { wrap.appendChild(h('p', { cls: 'sc-empty', text: W.rf === 'todo' ? 'Every wine is linked to the wine list and named to match. Square names and bin numbers are next.' : 'Nothing here.' })); return; }
+    var tb = h('tbody', null, show.map(function (x) {
+      return h('tr', { 'data-find': norm(x.it.name + ' ' + (x.l ? x.l.name : '') + ' ' + (x.sug ? x.sug.name : '')), cls: x.n >= 2 ? 'wm-rowdone' : '' }, [
+        h('td', null, stepStrip(x)),
+        h('td', null, [h('b', { text: x.it.name }), h('small', { text: [x.it.section, x.oh ? x.oh.n + ' on hand' : 'not counted'].filter(Boolean).join(' · ') })]),
+        menuCell(x, B),
+        squareCell(x)]);
+    }));
+    wrap.appendChild(h('div', { cls: 'iv-scroll' }, h('table', { cls: 'iv-mini wm-table wm-rec' }, [
+      h('thead', null, h('tr', null, [h('th', { text: 'Progress' }), h('th', { text: 'Wine in the inventory' }), h('th', { text: 'Name on the wine list' }), h('th', { text: 'Square name · bin (later)' })])), tb])));
+    function filt() { var q = norm(W.rq); tb.querySelectorAll('tr[data-find]').forEach(function (tr) { tr.hidden = !!q && tr.getAttribute('data-find').indexOf(q) < 0; }); }
+    find.addEventListener('input', function () { W.rq = find.value; filt(); }); filt();
   }
 
   var ACTS = [['', 'Decide…'], ['archive', 'Archive in Square'], ['list', 'Put it on the wine list'], ['keep', 'Keep as is']];

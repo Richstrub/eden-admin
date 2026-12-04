@@ -54,6 +54,11 @@ Navigation: a side menu grouped as **Today**, **Service** (Pre-shift meeting, En
   on hand, and an order list by vendor. Starters: add wines/beers/spirits or ingredients from the menu,
   a common paper-goods list, or import `templates/eden-inventory.xlsx`. One-time setup: run
   `supabase/inventory.sql` (after `access-and-timeoff.sql`).
+- **Wine reconciliation** (`#inventory/wine-match`, the "Wine list ↔ Square" button on Inventory or Beverages) opens on
+  every wine in the inventory with its wine-list name and (later) Square name and bin. Link each one by searching the
+  wine list (or "Use this" on the suggestion, or "Use N close suggestions"), then make the names match ("Use this name
+  in the inventory", or "Fix both names" to correct the wine list too). A 4-step strip per wine (Menu, Name, Square, Bin)
+  and a progress bar show how far along it is. "Square matching tools" opens the Square views below.
 - **Wine list ↔ Square** (`#inventory/wine-match`, from Inventory or Beverages): lines up the wine list guests see, the
   wine inventory and the wines in Square. Drop Square's item export (Items → Item library → Actions → Export library) and
   every wine on the list is matched to its Square bottle and by-the-glass button, even under another name, with what
