@@ -2757,7 +2757,7 @@
     status('Saving…', 'dirty');
     Promise.all(jobs).then(function () { status(showName(nw) + ' is the wine on the list now' + (removeOld ? ', and ' + showName(old) + ' is off the inventory.' : '.'), 'ok'); render(); }, saveErr);
   }
-  /* Beverages: two folded lists above the new vintages — wines with no cost from an invoice yet, and wines not priced on the menu */
+  /* Beverages: two folded lists above the new vintages — beverage items with no cost yet, and wines not priced on the menu */
   function foldCard(key, title, sub, kids, cls) {
     var body = h('div', { cls: 'iv-needrows' }, kids); body.hidden = !I[key];
     var tog = h('button', { type: 'button', cls: 'iv-chev', 'aria-expanded': I[key] ? 'true' : 'false', 'aria-label': 'Show or hide: ' + title });
@@ -2765,17 +2765,20 @@
     return h('div', { cls: 'is-bar iv-needcard ' + (cls || '') }, [h('div', { cls: 'is-bar-h iv-fold', on: { click: function (e) { if (e.target.closest('.iv-needrows')) return; flip(); } } }, [h('div', null, [h('b', { text: title }), h('span', { text: sub })]), tog]), body]);
   }
   function wineNeedCards() {
-    var wines = I.items.filter(function (it) { return it.category === 'bev' && it.active !== false && subOf(it) === 'wine'; })
-      .sort(function (a, b) { return showName(a).localeCompare(showName(b), undefined, { sensitivity: 'base' }); });
-    if (!wines.length) return [];
+    var byName = function (a, b) { return showName(a).localeCompare(showName(b), undefined, { sensitivity: 'base' }); };
+    var bev = I.items.filter(function (it) { return it.category === 'bev' && it.active !== false; }).sort(byName);
+    var wines = bev.filter(function (it) { return subOf(it) === 'wine'; });
+    if (!bev.length) return [];
     var out = [];
-    var noCost = wines.filter(function (it) { return !hasCost(it); });
-    out.push(foldCard('needCostOpen', noCost.length ? noCost.length + (noCost.length === 1 ? ' wine needs' : ' wines need') + ' a price from an invoice' : 'Every wine has a price from an invoice',
+    var noCost = bev.filter(function (it) { return !hasCost(it); });
+    var kind = function (it) { return { wine: 'Wine', beer: 'Beer', liquor: 'Liquor', na: 'Non-alcoholic' }[subOf(it)] || ''; };
+    out.push(foldCard('needCostOpen', noCost.length ? noCost.length + (noCost.length === 1 ? ' beverage item has' : ' beverage items have') + ' no cost' : 'Every beverage item has a cost',
       noCost.length ? 'No cost yet, so there’s no cost % or inventory value. Scan the invoice, or type the price in.' : 'Nothing to do here.',
       noCost.length ? noCost.map(function (it) {
-        return h('div', { cls: 'iv-needrow' }, [h('div', null, [h('button', { type: 'button', cls: 'iv-pastlink', text: showName(it), on: { click: function () { editItem(it); } } }), h('small', { text: [it.section, it.vendor].filter(Boolean).join(' · ') })]),
+        return h('div', { cls: 'iv-needrow' }, [h('div', null, [h('button', { type: 'button', cls: 'iv-pastlink', text: showName(it), on: { click: function () { editItem(it); } } }), h('small', { text: [kind(it), it.section, it.vendor].filter(Boolean).join(' · ') })]),
           h('button', { type: 'button', cls: 'ed-btn small', text: 'Enter a price', on: { click: function () { priceDialog(it); } } })]);
-      }) : [h('p', { cls: 'sc-sub', text: 'Every wine in the inventory has a cost.' })], noCost.length ? 'warn' : 'done'));
+      }) : [h('p', { cls: 'sc-sub', text: 'Every beverage item in the inventory has a cost.' })], noCost.length ? 'warn' : 'done'));
+    if (!wines.length) return out;
     var C = window.EdenCosting;
     if (C) {
       var list = I.menuAll || C.menuList(menu());
