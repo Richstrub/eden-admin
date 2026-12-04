@@ -332,7 +332,8 @@
     if (I.page === 'winematch') {
       if (!window.EdenWineMatch) { wrap.appendChild(h('p', { cls: 'sc-empty', text: 'The wine match page didn’t load. Reload the page.' })); return; }
       window.EdenWineMatch.show(el, { h: h, sb: sb, status: status, stat: stat, menu: menu, items: function () { return I.items; }, subOf: subOf, onHandNow: onHandNow,
-        saveItems: saveItems, loadScript: loadScript, isMissing: isMissing, isPerm: isPerm, name: function () { return I.ctx && I.ctx.name; } });
+        saveItems: saveItems, loadScript: loadScript, isMissing: isMissing, isPerm: isPerm, name: function () { return I.ctx && I.ctx.name; },
+        canEditMenu: function () { return !!(I.ctx && I.ctx.canAddMenu && I.ctx.canAddMenu() && I.ctx.renameMenuItem); }, renameMenuItem: function (o) { return I.ctx && I.ctx.renameMenuItem ? I.ctx.renameMenuItem(o) : Promise.resolve(false); } });
       return;
     }
     var cat = catOf(I.cat), items = catItems();

@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var W = { api: null, data: null, loaded: false, loading: false, missing: false, local: false, view: 'inv', saveT: null, q: '', invTick: {} };
+  var W = { api: null, data: null, loaded: false, loading: false, missing: false, local: false, view: 'inv', saveT: null, q: '', invTick: {}, editKey: null, showDone: false };
   var LS = 'eden-wine-match';
 
   /* ---------- matching ---------- */
@@ -476,10 +476,61 @@
       W.api.status(W.api.isPerm(e) ? 'Your role can’t change the inventory.' : 'Couldn’t rename them. Check your connection and try again.', 'err'); draw();
     });
   }
+  // "Fix name": one correct name for the wine, saved on the menu (published to the website) and on the inventory item.
+  // Inventory items linked to the old menu name are moved to the new one, and this page's saved matches follow it.
+  function fixName(x, to) {
+    to = String(to || '').trim().replace(/\s+/g, ' ');
+    if (!to) { W.api.status('Type the wine’s name.', 'err'); return; }
+    var m = x.l.m, from = m.name, desc = m.desc || '', menuToo = to !== from;
+    if (menuToo && !W.api.canEditMenu()) { W.api.status('Your role can’t change the menu. Ask a manager to fix the name on the wine list.', 'err'); return; }
+    var what = menuToo ? (x.it && x.it.name !== to ? 'the wine list (live on the website) and the inventory' : 'the wine list (live on the website)') : 'the inventory';
+    if (!window.confirm('Change the name on ' + what + ' to:\n\n' + to)) return;
+    W.api.status('Saving…');
+    (menuToo ? W.api.renameMenuItem({ tab: m.tab, name: from, desc: desc, to: to }) : Promise.resolve(true)).then(function (ok) {
+      if (!ok) { W.api.status('Couldn’t change the name on the menu. Check your connection and try again.', 'err'); return null; }
+      var list = [], same = function (r) { return r.tab === m.tab && r.name === from && (r.desc || '') === desc; };
+      if (menuToo) wineItems().forEach(function (it) {   // keep every inventory link pointing at the wine's new name
+        var refs = Array.isArray(it.menu_refs) ? it.menu_refs : [];
+        if (refs.some(same)) { it.menu_refs = refs.map(function (r) { return same(r) ? { tab: m.tab, name: to, desc: desc } : r; }); list.push(it); }
+      });
+      if (x.it) {
+        var refs = Array.isArray(x.it.menu_refs) ? x.it.menu_refs.slice() : [];
+        if (!refs.some(function (r) { return r.tab === m.tab && r.name === to && (r.desc || '') === desc; })) refs.push({ tab: m.tab, name: to, desc: desc });
+        x.it.menu_refs = refs; x.it.name = to;
+        if (list.indexOf(x.it) < 0) list.push(x.it);
+      }
+      if (menuToo) {   // this page's saved matches are keyed by the menu name: move them along
+        var nk = norm(to) + '|' + norm(desc), ok2 = x.l.key;
+        ['picks', 'invPick'].forEach(function (k) { var o = W.data[k]; if (o && o[ok2] != null) { o[nk] = o[ok2]; delete o[ok2]; } });
+        if (W.invTick[ok2] != null) { W.invTick[nk] = W.invTick[ok2]; delete W.invTick[ok2]; }
+        save();
+      }
+      W.editKey = null;
+      return (list.length ? W.api.saveItems(list) : Promise.resolve()).then(function () {
+        W.api.status('Saved: “' + to + '”' + (menuToo ? ' is on the wine list' + (x.it ? ' and in the inventory.' : '.') : ' in the inventory.'), 'ok'); draw();
+      });
+    }).catch(function (e) { W.api.status(W.api.isPerm(e) ? 'Your role can’t change the inventory.' : 'Couldn’t save the inventory name. Try again.', 'err'); draw(); });
+  }
+  // the wine-list column: the name, and a "Fix name" editor that writes one name to both places
+  function nameCell(x) {
+    var h = W.api.h;
+    if (W.editKey !== x.l.key) return h('td', null, [h('b', { text: x.l.name }), h('small', { text: x.l.group }),
+      h('button', { type: 'button', cls: 'wm-fix', text: 'Fix name', title: 'Type the correct name once: it’s saved on the wine list and on the inventory item', on: { click: function () { W.editKey = x.l.key; draw(); } } })]);
+    var inp = h('textarea', { cls: 'wm-fixinp', rows: '2', 'aria-label': 'Correct name for ' + x.l.name });
+    inp.value = x.it && x.it.name !== x.l.name && W.fixFrom === 'inv' ? x.it.name : x.l.name;
+    setTimeout(function () { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); fixName(x, inp.value); } if (e.key === 'Escape') { W.editKey = null; draw(); } });
+    return h('td', { cls: 'wm-fixcell' }, [inp,
+      h('small', { text: 'Vintage first, as on the wine list. Saved on the wine list (the website)' + (x.it ? ' and on the inventory item “' + x.it.name + '”.' : '.') }),
+      h('div', { cls: 'wm-fixbtns' }, [
+        h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: x.it ? 'Save to the menu and inventory' : 'Save to the menu', on: { click: function () { fixName(x, inp.value); } } }),
+        x.it && x.it.name !== x.l.name ? h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Start from the inventory name', on: { click: function () { inp.value = x.it.name; inp.focus(); } } }) : null,
+        h('button', { type: 'button', cls: 'ed-btn small ghost', text: 'Cancel', on: { click: function () { W.editKey = null; draw(); } } })])]);
+  }
   function invNamesView(B, IB) {
     var h = W.api.h; W._B = B;
     var tick = IB.todo.filter(invTicked);
-    var kids = [h('p', { cls: 'iv-hint wm-lead', text: 'Each wine on the list next to its inventory item. Ticked rows get the wine list’s name, vintage included; counts and history stay with the item. Pick a different inventory item if the match is wrong. Italic matches are guesses: check them before ticking.' })];
+    var kids = [h('p', { cls: 'iv-hint wm-lead', text: 'Each wine on the list next to its inventory item. Ticked rows get the wine list’s name, vintage included; counts and history stay with the item. Pick a different inventory item if the match is wrong. Italic matches are guesses: check them before ticking. If the wine list’s name is wrong too, click Fix name and type it once: it’s saved on the menu and the inventory item together.' })];
     kids.push(h('div', { cls: 'iv-bar' }, [
       h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Rename ' + tick.length + ' ticked to the wine list', disabled: tick.length ? null : true, on: { click: function () {
         var t = IB.todo.filter(invTicked); if (!t.length) return;
@@ -502,18 +553,24 @@
           h('td', null, [invPickSel(x), h('small', { text: x.how === 'linked' ? 'linked to this wine' : x.how === 'picked' ? 'picked by hand' : x.how === 'close' ? 'close match' : 'a guess: check it' }),
             x.dup ? h('small', { cls: 'iv-warn', text: 'Also matched to another wine on the list' }) : null,
             x.extra.length ? h('small', { cls: 'iv-warn', text: 'Also linked: ' + x.extra.map(function (e) { return e.name; }).join(', ') }) : null]),
-          h('td', null, [h('b', { text: x.l.name }), h('small', { text: x.l.group })]),
+          nameCell(x),
           h('td', { cls: 'nowrap' + (x.vint ? ' iv-warn' : ''), text: x.vint || 'same' }),
           h('td', { cls: 'r', text: oh ? String(oh.n) : '—' })
         ]);
       }))
     ])));
+    if (IB.done.length) kids.push(h('div', null, [
+      h('button', { type: 'button', cls: 'wm-fold', 'aria-expanded': W.showDone ? 'true' : 'false', text: (W.showDone ? '▾ ' : '▸ ') + IB.done.length + ' already have the wine list’s name', on: { click: function () { W.showDone = !W.showDone; draw(); } } }),
+      W.showDone ? h('div', { cls: 'iv-scroll' }, h('table', { cls: 'iv-mini wm-table' }, h('tbody', null, IB.done.map(function (x) {
+        var oh = W.api.onHandNow(x.it);
+        return h('tr', { 'data-find': norm(x.l.name) }, [nameCell(x), h('td', { cls: 'r', text: oh ? oh.n + ' on hand' : '' })]);
+      })))) : null]));
     var waiting = IB.all.filter(function (x) { return x.waiting && !x.same; });
     if (waiting.length) kids.push(h('p', { cls: 'iv-hint wm-lead', text: 'Left alone (new vintage waiting to take over): ' + waiting.map(function (x) { return x.it.name; }).join(', ') + '.' }));
     if (IB.none.length) kids.push(h('div', null, [h('h3', { cls: 'wm-h3', text: 'On the wine list, not found in the inventory (' + IB.none.length + ')' }),
       h('p', { cls: 'iv-hint wm-lead', text: 'Pick the inventory item if it’s there under another name, or add the wine on the Beverages page.' }),
       h('div', { cls: 'iv-scroll' }, h('table', { cls: 'iv-mini wm-table' }, h('tbody', null, IB.none.map(function (x) {
-        return h('tr', { 'data-find': norm(x.l.name) }, [h('td', null, [h('b', { text: x.l.name }), h('small', { text: x.l.group })]), h('td', null, invPickSel(x))]);
+        return h('tr', { 'data-find': norm(x.l.name) }, [nameCell(x), h('td', null, invPickSel(x))]);
       }))))]));
     return h('div', null, kids);
   }
