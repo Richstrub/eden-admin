@@ -188,6 +188,7 @@
       if (move.length) { move.forEach(function (it) { it.category = 'bev'; }); saveItems(move).then(function () { status('Moved ' + move.length + ' soft drink, juice, coffee and tea item' + (move.length === 1 ? '' : 's') + ' to Beverages → N/A.', 'ok'); }, function () {}); }
       I.settingsOn = !!res[4];
       I.vendCol = !!(res[4] && 'vendors' in res[4]); I.vendInfo = (res[4] && res[4].vendors && typeof res[4].vendors === 'object') ? res[4].vendors : {};
+      dropNameless();
       return Promise.all([early, loadAudit()]);
     }, function (e) {
       I.loading = false; I.loaded = true;
@@ -195,8 +196,13 @@
       else status(isPerm(e) ? 'Your role can’t open the inventory.' : 'Couldn’t load the inventory. Check your connection and reload.', 'err');
     });
   }
+  function hasName(it) { return !!String((it && it.name) || '').trim(); }
   function saveItems(list) {
     I._vl = null; I._vcat = null;
+    // never store an item without a name
+    var nameless = list.filter(function (it) { return !hasName(it); });
+    if (nameless.length) { status(nameless.length === 1 ? 'An item has no name, so it wasn’t saved. Give it a name first.' : nameless.length + ' items have no name, so they weren’t saved. Give them names first.', 'err'); list = list.filter(hasName); }
+    if (!list.length) return Promise.reject(new Error('Every inventory item needs a name.'));
     return sb().from('inventory_items').upsert(list.map(function (it) {
       var row = { id: it.id, category: it.category, section: it.section || '', name: it.name, unit: it.unit || '', pack: it.pack || '', vendor: it.vendor || '', par: it.par, cost: it.cost, sort: it.sort || 0, active: it.active !== false };
       if (I.orderCols) { row.order_unit = it.order_unit || ''; row.per_case = it.per_case == null || it.per_case === '' ? null : +it.per_case; }   // supabase/invoice-vendors.sql
@@ -206,6 +212,29 @@
       if (I.vintCol) row.replaces = it.replaces || null;   // supabase/wine-vintage.sql
       return row;
     }), { onConflict: 'id' }).then(function (r) { if (r.error) throw r.error; try { window.dispatchEvent(new CustomEvent('eden-inventory-changed')); } catch (x) {} });
+  }
+  /* Items without a name are deleted when a manager opens the inventory, and so are counts in the last
+     beverage inventory for items that no longer exist (they print as rows with no name). */
+  function dropNameless() {
+    if (I._nlDone || !I.ctx || !/owner|manager/.test(I.ctx.role || '')) return;
+    I._nlDone = true;
+    var gone = I.items.filter(function (it) { return !hasName(it); }), ids = gone.map(function (it) { return it.id; });
+    var have = {}; I.items.forEach(function (it) { if (hasName(it)) have[it.id] = 1; });
+    var last = I.counts.filter(function (c) { return c.category === 'bev' && c.counts && Object.keys(c.counts).length; }).sort(function (a, b) { return a.count_date < b.count_date ? 1 : -1; })[0];
+    var orph = last ? Object.keys(last.counts).filter(function (id) { return !have[id]; }) : [];
+    if (!ids.length && !orph.length) return;
+    var jobs = [];
+    if (ids.length) jobs.push(sb().from('inventory_items').delete().in('id', ids).then(function (r) { if (r.error) throw r.error; I.items = I.items.filter(hasName); }));
+    if (orph.length) {
+      var nc = Object.assign({}, last.counts); orph.forEach(function (id) { delete nc[id]; });
+      jobs.push(sb().from('inventory_counts').update({ counts: nc }).eq('id', last.id).then(function (r) { if (r.error) throw r.error; last.counts = nc; }));
+    }
+    Promise.all(jobs).then(function () {
+      var bits = [];
+      if (ids.length) bits.push(ids.length + ' item' + (ids.length === 1 ? '' : 's') + ' with no name');
+      if (orph.length) bits.push(orph.length + ' nameless line' + (orph.length === 1 ? '' : 's') + ' from the ' + dayLabel(last.count_date) + ' beverage inventory');
+      status('Deleted ' + bits.join(' and ') + '.', 'ok'); render();
+    }, function (e) { I._nlDone = false; status(isPerm(e) ? 'Your role can’t delete inventory items.' : 'Couldn’t delete the items with no name. Reload to try again.', 'err'); });
   }
   function saveErr(e) { status(isPerm(e) ? 'Your role can’t change the inventory.' : 'Couldn’t save. Check your connection; your changes are kept here and will retry.', 'err'); }
 

@@ -762,6 +762,7 @@
     m.el.classList.add('is-scan');
     count();
 
+    function newNameOf(L) { return String((L.wine && L.wine.name) || ((L.newKind === 'wine' || L.newKind === 'spirits') && L.newName) || L.description || '').trim().replace(/\s+/g, ' '); }
     function apply() {
       var vendor = f.vendor.value.trim();
       if (!vendor) { msg.className = 'sc-msg err'; msg.textContent = 'Type who the invoice is from, so the lines can be remembered.'; f.vendor.focus(); return; }
@@ -769,6 +770,9 @@
       var use = inv.lines.filter(function (L) { return L.use && L.item; });
       var bad = use.filter(function (L) { var c = L.costOver != null ? L.costOver : newCost(L); return c == null || !isFinite(c); });
       if (bad.length) { msg.className = 'sc-msg err'; msg.textContent = 'Fix the cost on: ' + bad.map(function (L) { return L.description; }).join(', '); return; }
+      // a new item has to have a name: never store a nameless one
+      var nameless = use.filter(function (L) { return L.item === '__new' && !newNameOf(L); });
+      if (nameless.length) { msg.className = 'sc-msg err'; msg.textContent = nameless.length === 1 ? 'A new item has no name. Type a name for it, or match the line to an existing item.' : nameless.length + ' new items have no name. Type a name for each, or match them to existing items.'; return; }
       // already saved? (the same vendor, date and invoice # or total): say so once, and save again only if clicked again
       var dkey = vendor.toLowerCase() + '|' + (f.date.value || '') + '|' + f.no.value.trim() + '|' + inv.total;
       if (applyBtn.dataset.dupOk !== dkey) {
@@ -796,6 +800,7 @@
           if (L.section != null && it.category === 'food') it.section = L.section;
           if (!L.wine && (L.newKind === 'wine' || L.newKind === 'spirits') && L.newName) it.name = L.newName;   // a new bottle, named as typed
           if (L.wine) { it.name = L.wine.name; if (A.menuRefs) it.menu_refs = [{ tab: L.wine.tab, name: L.wine.name }]; }   // named as on the wine list, and linked to it
+          it.name = newNameOf(L);
           adds.push(it); L.item = it.id; L.old = null;
         } else {
           it = item(L.item); L.old = it.cost == null ? null : +it.cost;
