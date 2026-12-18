@@ -462,7 +462,9 @@ function todayItems() {
   }
   return out;
 }
-function tempAlerts() { var out = []; (S.data.units || []).forEach(function (u) { var r = (S.data.temps || []).filter(function (x) { return x.unit_id === u.id; })[0]; if (r && u.max_f != null && +r.temp_f > +u.max_f) out.push({ u: u, t: (+r.temp_f).toFixed(1) }); }); return out; }
+// a cooler or freezer counts as too warm only once every reading for more than an hour has been above its limit
+function warmFor(u) { if (u.max_f == null) return null; var rs = (S.data.temps || []).filter(function (x) { return x.unit_id === u.id; }); if (!rs.length || +rs[0].temp_f <= +u.max_f) return null; var first = rs[0]; for (var i = 1; i < rs.length && +rs[i].temp_f > +u.max_f; i++) first = rs[i]; return (Date.parse(rs[0].at) - Date.parse(first.at)) / 6e4 >= 60 ? rs[0] : null; }
+function tempAlerts() { var out = []; (S.data.units || []).forEach(function (u) { var r = warmFor(u); if (r) out.push({ u: u, t: (+r.temp_f).toFixed(1) }); }); return out; }
 function tonight() {
   var t = iso(), wk = (S.data.weeks || [])[0], day = new Date().getDay(), list = [];
   if (wk) { var sh = (wk.published || wk.shifts || []).filter(function (s) { return s.day === day && iso(addDays(pday(wk.week_start), day)) === t; }); list = sh; }
@@ -766,7 +768,7 @@ PAGES['kitchen/builds'] = function (el) {
 PAGES['kitchen/temps'] = function (el) {
   var us = S.data.units; if (!us) return missing(el, 'temperature units');
   var g = h('div', { cls: 'grid g3' }); el.appendChild(g);
-  us.forEach(function (u) { var r = (S.data.temps || []).filter(function (x) { return x.unit_id === u.id; })[0], hot = r && u.max_f != null && +r.temp_f > +u.max_f; g.appendChild(h('div', { cls: 'kpi', style: hot ? 'border-color:var(--red);background:var(--red-soft)' : '' }, [h('span', { text: u.name }), h('b', { text: r ? (+r.temp_f).toFixed(1) + '°F' : '—' }), h('small', { text: r ? (hot ? 'Too warm · ' : 'OK · ') + new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'No reading' })])); });
+  us.forEach(function (u) { var r = (S.data.temps || []).filter(function (x) { return x.unit_id === u.id; })[0], hot = !!warmFor(u); g.appendChild(h('div', { cls: 'kpi', style: hot ? 'border-color:var(--red);background:var(--red-soft)' : '' }, [h('span', { text: u.name }), h('b', { text: r ? (+r.temp_f).toFixed(1) + '°F' : '—' }), h('small', { text: r ? (hot ? 'Too warm · ' : 'OK · ') + new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'No reading' })])); });
 };
 
 /* =====================================================================================

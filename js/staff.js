@@ -404,7 +404,7 @@
       tempNotice(a);
     }, function () {});
   }
-  // a notification across the top of every page while a cooler or freezer is out of its limits: amber as soon as a
+  // a notification across the top of every page once a cooler or freezer has been out of its limits for over an hour (was: amber as soon as a
   // reading is out, red once it has stayed out past its allowance (corrective action needed). Closing one hides it
   // until that unit's state changes. With desktop alerts allowed, the computer shows one too, even in another tab.
   var TN_SEEN = {};

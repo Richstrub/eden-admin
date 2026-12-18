@@ -13,6 +13,7 @@
 (function () {
   'use strict';
   var SHEETJS = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  var WARN_MIN = 60;   // a cooler or freezer only raises a warning once it has been out of range longer than this
   var STALE_MIN = 30;   // no reading for this long = "No recent reading"
   // the ROP plan's probe thermometer: an ice-slurry check every 7 days (and whenever it's dropped), 32°F ±2°F
   var CAL = { name: 'Taylor 9306N probe thermometer', id: '202403504', label: 'Taylor 9306N probe (ID 202403504)', days: 7 };
@@ -143,12 +144,26 @@
       return r;
     }).reverse();
   }
+  // how long the unit has been out of range right now, in minutes (0 when it isn't)
+  function outNowMin(u) {
+    var raw = ((T.week && T.week.units && T.week.units[u.id]) || []).map(function (x) { return { t: x[0] * 1000, av: +x[3] }; }), step = STEP * 6e4, start = null, end = null;
+    raw.forEach(function (x) {
+      if (!outOf(u, x.av, x.av)) { start = null; return; }
+      if (start == null || x.t - end > step + 1) start = x.t;
+      end = x.t + step;
+    });
+    return start != null && Date.now() - end < 20 * 6e4 ? (end - start) / 6e4 : 0;
+  }
   function unitState(u) {
     var L = T.week && T.week.latest && T.week.latest[u.id];
     if (!L) return { cls: 'none', label: 'No readings yet', L: null };
     var at = new Date(L.at), t = +L.temp_f, stale = (Date.now() - at.getTime()) / 6e4 > STALE_MIN;
-    var ex = excursions(u).filter(function (r) { return r.ongoing; })[0];
-    if (outOf(u, t, t)) return { cls: ex ? 'bad' : 'warn', label: ex ? 'Out of range for ' + durTxt(ex.min) : (u.max_f != null && t > +u.max_f ? 'Above ' + lim(u.max_f) : 'Below ' + lim(u.min_f)) + 'F just now', L: L, at: at, stale: stale };
+    if (outOf(u, t, t)) {
+      var m = outNowMin(u), side = (u.max_f != null && t > +u.max_f ? 'Above ' + lim(u.max_f) : 'Below ' + lim(u.min_f)) + 'F';
+      // no warning until it has stayed out for more than an hour: a door left open or a delivery won't set it off
+      if (m > WARN_MIN) return { cls: 'bad', label: 'Out of range for ' + durTxt(m), L: L, at: at, stale: stale };
+      return { cls: 'ok', label: side + (m ? ' for ' + durTxt(m) : ' just now'), L: L, at: at, stale: stale };
+    }
     if (stale) { var a = ago(at); return { cls: 'warn', label: /ago$/.test(a) ? 'No reading for ' + a.replace(' ago', '') : 'No reading since ' + a, L: L, at: at, stale: true }; }
     return { cls: 'ok', label: 'In range', L: L, at: at };
   }
@@ -266,8 +281,7 @@
     // alerts first
     var bad = us.map(function (u) { return { u: u, s: unitState(u) }; }).filter(function (x) { return x.s.cls === 'bad'; });
     if (bad.length) el.appendChild(h('div', { cls: 'tp-alert', role: 'alert' }, [h('b', { text: 'Out of range now: ' }), bad.map(function (x) { return x.u.name + ' ' + deg(+x.s.L.temp_f) + 'F (' + x.s.label.toLowerCase() + ')'; }).join(' · '), '. Check the unit, move product if needed, and write what you did below.']));
-    var soon = us.map(function (u) { return { u: u, s: unitState(u) }; }).filter(function (x) { return x.s.cls === 'warn' && x.s.L && outOf(x.u, +x.s.L.temp_f, +x.s.L.temp_f); });
-    if (soon.length) el.appendChild(h('div', { cls: 'tp-alert tp-alert-warn', role: 'status' }, [h('b', { text: 'Out of its limits just now: ' }), soon.map(function (x) { return x.u.name + ' ' + deg(+x.s.L.temp_f) + 'F (safe ' + limitTxt(x.u) + ')'; }).join(' · '), '. Check the door and the unit. If it stays out longer than ' + durTxt(soon[0].u.grace_min == null ? 30 : +soon[0].u.grace_min) + ', it needs a corrective action.']));
+    // (no amber banner for a unit that has only just gone out of range: warnings wait until it has been out over an hour)
     var calNow = T.calMissing ? 'ok' : calState(T.cal).cls;
     if (calNow !== 'ok') el.appendChild(calBox());
     // the units the ROP HACCP plan tracks get their own row, so the inspector (and the cooks) see them first
