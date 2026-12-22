@@ -1631,16 +1631,16 @@
     var inv = {}; (OV.invoices || []).forEach(function (x) { if (!x.invoice_date) return; var k = iso(sunday(new Date(x.invoice_date + 'T12:00:00'))); inv[k] = (inv[k] || 0) + 1; });
     var list = [];
     for (var d = sunday(last); d >= first; d = addDays(d, -7)) list.push(iso(d));
-    var COLS = [['hours', 'Timecards', true], ['sales', 'Transactions', true], ['items', 'Item sales', false], ['payinv', 'Payroll invoice', false], ['supp', 'Supplier invoices', false]];
+    var COLS = [['hours', 'Timecards', true], ['sales', 'Transactions', true], ['items', 'Item sales', false], ['payinv', 'Payroll invoice', false], ['loan', 'Loan summary', false], ['supp', 'Supplier invoices', false]];
     function has(wk) {
       var w = byWk[wk], rows = w && w.rows || {}, sm = w && w.s;
       var emp = Object.keys(rows).filter(function (k) { return k.charAt(0) !== '_'; }).length;
       return { hours: !!((sm && sm.hours) || emp), sales: !!(rows._sales && rows._sales.net), items: !!(rows._items && rows._items.food != null),
-        payinv: !!(rows._invoice && rows._invoice.actual != null), supp: inv[wk] || 0, eod: !!(sm && /End of day/.test(sm.salesFrom || '')), saved: !!w, final: !!(w && w.status === 'final') };
+        payinv: !!(rows._invoice && rows._invoice.actual != null), loan: !!(rows._loan && rows._loan.total != null), supp: inv[wk] || 0, eod: !!(sm && /End of day/.test(sm.salesFrom || '')), saved: !!w, final: !!(w && w.status === 'final') };
     }
     var nReady = 0, nPart = 0, nMiss = 0;
     var rows = list.map(function (wk) {
-      var x = has(wk), core = x.hours && (x.sales || x.eod), extras = x.sales && x.items && x.payinv && x.supp;
+      var x = has(wk), core = x.hours && (x.sales || x.eod), extras = x.sales && x.items && x.payinv && x.loan && x.supp;
       var st = core && extras ? ['ok', 'Complete'] : core ? ['part', 'Ready, some estimates'] : ['miss', !x.saved ? 'Nothing saved' : 'Can’t calculate'];
       if (st[0] === 'ok') nReady++; else if (st[0] === 'part') nPart++; else nMiss++;
       var cells = COLS.map(function (c) {
@@ -1650,7 +1650,7 @@
       return h('tr', null, [h('th', { scope: 'row' }, [h('a', { href: '#payroll', text: 'Week of ' + wkLabel(wk), on: { click: function (ev) { ev.preventDefault(); openWeek(wk); } } }), x.final ? h('small', { text: ' final' }) : null])].concat(cells, [h('td', null, [h('span', { cls: 'fn-rst ' + st[0], text: st[1] })])]));
     });
     var body = h('div', { cls: 'fn-rwrap' }, [
-      h('p', { cls: 'an-sub', text: 'Needed for the numbers: Square timecards (hours and wages) and the Square Transactions file (net sales). The rest make them exact: Item sales (food vs. beverage), the payroll company’s invoice (otherwise estimated) and supplier invoices (count per week, from Inventory → Scan invoice). Click a week to open it and add what’s missing.' }),
+      h('p', { cls: 'an-sub', text: 'Needed for the numbers: Square timecards (hours and wages) and the Square Transactions file (net sales). The rest make them exact: Item sales (food vs. beverage), the payroll company’s invoice (otherwise estimated), the Square Loans activity file (loan payments taken from sales) and supplier invoices (count per week, from Inventory → Scan invoice). Click a week to open it and add what’s missing.' }),
       h('div', { cls: 'fn-rscroll' }, [h('table', { cls: 'fn-rtab' }, [
         h('thead', null, [h('tr', null, [h('th', { scope: 'col', text: 'Week' })].concat(COLS.map(function (c) { return h('th', { scope: 'col', text: c[1] + (c[2] ? ' *' : '') }); }), [h('th', { scope: 'col', text: 'Status' })]))]),
         h('tbody', null, rows)
