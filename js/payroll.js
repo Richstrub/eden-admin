@@ -1001,6 +1001,7 @@
     }));
     el.appendChild(h('div', { cls: 'fn-top' }, [h('p', { cls: 'an-sub', text: 'Each week’s revenue (net sales), payroll cost and payroll percentage, from the weekly payroll. A week appears here once its Square files are in.' }), ranges]));
     el.appendChild(salesZone());
+    el.appendChild(reportsCard());
     if (!all.length) {
       el.appendChild(h('div', { cls: 'pr-setup' }, [h('h2', { cls: 'an-h2', text: 'No weeks yet' }), h('p', { text: 'Open Weekly payroll, drop in the week’s two Square files, and it will show up here.' }), h('a', { cls: 'ed-btn small', href: '#payroll', text: 'Go to Weekly payroll' })]));
       return;
@@ -1616,6 +1617,50 @@
           (skipped.length ? '. Skipped ' + (skipped.length > 3 ? skipped.length + ' weeks (' + wkLabel(skipped[0]) + ' to ' + wkLabel(skipped[skipped.length - 1]) + ')' : skipped.map(function (k) { return 'the week of ' + wkLabel(k); }).join(', ')) + ' that aren’t in Weekly payroll yet; drop those weeks’ Square files there first, then this file again.' : '.');
       });
     });
+  }
+  /* Which weeks have the reports the Financials need, and which don't. Every week from the first payroll week to the
+     last full week is listed, even ones with nothing saved. Needed for the numbers: the Square timecards (hours and
+     wages) and the Square Transactions file (net sales). The rest sharpen them: Item sales (exact food and beverage),
+     the payroll company's invoice (otherwise estimated) and supplier invoices (food and beverage costs). */
+  function reportsCard() {
+    var byWk = {}; (OV.weeks || []).forEach(function (w) { byWk[w.week] = w; });
+    var last = addDays(sunday(new Date()), -7), first = null;
+    (OV.weeks || []).forEach(function (w) { var d = new Date(w.week + 'T12:00:00'); if (!first || d < first) first = d; });
+    if (!first) return h('div');
+    first = sunday(first);
+    var inv = {}; (OV.invoices || []).forEach(function (x) { if (!x.invoice_date) return; var k = iso(sunday(new Date(x.invoice_date + 'T12:00:00'))); inv[k] = (inv[k] || 0) + 1; });
+    var list = [];
+    for (var d = sunday(last); d >= first; d = addDays(d, -7)) list.push(iso(d));
+    var COLS = [['hours', 'Timecards', true], ['sales', 'Transactions', true], ['items', 'Item sales', false], ['payinv', 'Payroll invoice', false], ['supp', 'Supplier invoices', false]];
+    function has(wk) {
+      var w = byWk[wk], rows = w && w.rows || {}, sm = w && w.s;
+      var emp = Object.keys(rows).filter(function (k) { return k.charAt(0) !== '_'; }).length;
+      return { hours: !!((sm && sm.hours) || emp), sales: !!(rows._sales && rows._sales.net), items: !!(rows._items && rows._items.food != null),
+        payinv: !!(rows._invoice && rows._invoice.actual != null), supp: inv[wk] || 0, eod: !!(sm && /End of day/.test(sm.salesFrom || '')), saved: !!w, final: !!(w && w.status === 'final') };
+    }
+    var nReady = 0, nPart = 0, nMiss = 0;
+    var rows = list.map(function (wk) {
+      var x = has(wk), core = x.hours && (x.sales || x.eod), extras = x.sales && x.items && x.payinv && x.supp;
+      var st = core && extras ? ['ok', 'Complete'] : core ? ['part', 'Ready, some estimates'] : ['miss', !x.saved ? 'Nothing saved' : 'Can’t calculate'];
+      if (st[0] === 'ok') nReady++; else if (st[0] === 'part') nPart++; else nMiss++;
+      var cells = COLS.map(function (c) {
+        var v = x[c[0]], txt = c[0] === 'supp' ? (v ? v + '' : '–') : v ? '✓' : (c[0] === 'sales' && x.eod ? 'EOD only' : '–');
+        return h('td', { cls: 'fn-rc ' + (v ? 'y' : c[2] ? 'n' : 'o'), title: c[1] + (v ? ': in' : ': missing'), text: txt });
+      });
+      return h('tr', null, [h('th', { scope: 'row' }, [h('a', { href: '#payroll', text: 'Week of ' + wkLabel(wk), on: { click: function (ev) { ev.preventDefault(); openWeek(wk); } } }), x.final ? h('small', { text: ' final' }) : null])].concat(cells, [h('td', null, [h('span', { cls: 'fn-rst ' + st[0], text: st[1] })])]));
+    });
+    var body = h('div', { cls: 'fn-rwrap' }, [
+      h('p', { cls: 'an-sub', text: 'Needed for the numbers: Square timecards (hours and wages) and the Square Transactions file (net sales). The rest make them exact: Item sales (food vs. beverage), the payroll company’s invoice (otherwise estimated) and supplier invoices (count per week, from Inventory → Scan invoice). Click a week to open it and add what’s missing.' }),
+      h('div', { cls: 'fn-rscroll' }, [h('table', { cls: 'fn-rtab' }, [
+        h('thead', null, [h('tr', null, [h('th', { scope: 'col', text: 'Week' })].concat(COLS.map(function (c) { return h('th', { scope: 'col', text: c[1] + (c[2] ? ' *' : '') }); }), [h('th', { scope: 'col', text: 'Status' })]))]),
+        h('tbody', null, rows)
+      ])]),
+      h('p', { cls: 'fn-rnote', text: '* needed for the calculations. “EOD only”: the Transactions file isn’t in, so sales come from the End of day reports (no tax, fees or exact food and beverage).' })
+    ]);
+    var d0 = h('details', { cls: 'fn-reports' }, [h('summary', null, [h('b', { text: 'Reports by week' }), h('span', { cls: 'fn-rsum', text: nReady + ' complete · ' + nPart + ' ready with estimates · ' + nMiss + ' missing reports' })]), body]);
+    if (OV.repOpen) d0.open = true;
+    d0.addEventListener('toggle', function () { OV.repOpen = d0.open; });
+    return d0;
   }
   function salesZone() {
     var file = h('input', { type: 'file', accept: '.csv,text/csv', multiple: true, hidden: true });
