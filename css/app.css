@@ -4586,3 +4586,18 @@ dialog.pr-dlg .ed-btn.ghost{background:var(--fill);color:var(--ink)}
 .savestate.bad{color:#b3261e;font-weight:600}
 @media (max-width:700px){.savestate{display:none}.savestate.bad{display:inline}}
 
+/* EOD: issues → to-do list */
+.eo-lrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.eo-tdbtn{background:none;border:1px dashed rgba(15,18,21,.25);border-radius:14px;padding:3px 11px;font:inherit;font-size:.78rem;color:#5d5952;cursor:pointer;white-space:nowrap;flex:none}
+.eo-tdbtn:hover{border-color:var(--ember);color:var(--ink)}
+.eo-tdbtn.done{border-style:solid;border-color:rgba(60,120,70,.35);color:#3c7846}
+.eo-tdbtn[hidden]{display:none}
+.eo-task-top .eo-tdbtn{align-self:flex-start;margin-top:18px}
+.eo-tdbox{margin-top:8px;padding:12px 14px;border:1px solid rgba(15,18,21,.12);border-radius:12px;background:rgba(255,250,240,.7);display:grid;gap:10px}
+.eo-tdh{margin:0;font-size:.84rem;color:#5d5952}
+.eo-tdrows{display:grid;gap:6px}
+.eo-tdrow{display:flex;align-items:center;gap:8px}
+.eo-tdrow input[type=text]{flex:1;min-width:0}
+.eo-tdrow input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--ember)}
+.eo-tdfoot{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+@media print{.eo-tdbtn,.eo-tdhold{display:none!important}}

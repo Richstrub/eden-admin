@@ -7629,9 +7629,82 @@ window.EDEN_COUNTRIES={"AW":["533","Aruba"],"AF":["004","Afghanistan"],"AO":["02
     }
     if (type === 'actions') return actions(ro);
     if (type === 'tips') return tipsBox(ro);
-    var ta = h('textarea', { id: id, cls: 'eo-in eo-ta', rows: type === 'long' ? '3' : '1', disabled: ro, placeholder: ro ? '' : 'Nothing to note', on: { input: function () { r[k] = this.value; grow(this); changed(); } } });
+    var ta = h('textarea', { id: id, cls: 'eo-in eo-ta', rows: type === 'long' ? '3' : '1', disabled: ro, placeholder: ro ? '' : 'Nothing to note', on: { input: function () { r[k] = this.value; grow(this); changed(); if (tdb) tdb.hidden = !String(this.value || '').trim(); } } });
     ta.value = r[k] || '';
-    return h('label', { cls: 'eo-f eo-wide', 'for': id }, [h('span', { cls: 'eo-l', text: label }), ta]);
+    if (NO_TODO.indexOf(k) !== -1) return h('label', { cls: 'eo-f eo-wide', 'for': id }, [h('span', { cls: 'eo-l', text: label }), ta]);
+    var hold = h('div', { cls: 'eo-tdhold' });
+    var tdb = todoBtn(function () { return r[k]; }, label, hold);
+    tdb.hidden = !String(r[k] || '').trim();
+    return h('div', { cls: 'eo-f eo-wide' }, [h('div', { cls: 'eo-lrow' }, [h('label', { cls: 'eo-l', 'for': id, text: label }), tdb]), ta, hold]);
+  }
+  /* ---------- issues → my to-do list ----------
+     Any note on a report (an issue, a follow-up, an action item) can go on your to-do list. A note with several lines
+     can become several to-dos. Added ones are remembered on this device so the button says so. */
+  var NO_TODO = ['compliments', 'exceptional', 'went_well', 'overview'];
+  var TD_KEY = 'eden-eod-todos';
+  function tdSeen() { try { return JSON.parse(localStorage.getItem(TD_KEY) || '{}'); } catch (e) { return {}; } }
+  function tdMark(keys) { try { var m = tdSeen(); keys.forEach(function (x) { m[x] = 1; }); localStorage.setItem(TD_KEY, JSON.stringify(m)); } catch (e) {} }
+  function tdKey(t) { return (R.rep.id || R.rep.report_date) + '|' + String(t).trim().toLowerCase(); }
+  function tdSplit(txt) {
+    var lines = String(txt || '').split(/\r?\n+/).map(function (x) { return x.replace(/^\s*(?:[-•*·]|\d+[.)])\s*/, '').trim(); }).filter(Boolean);
+    if (lines.length === 1 && lines[0].indexOf(';') !== -1) lines = lines[0].split(/\s*;\s*/).filter(Boolean);
+    return lines;
+  }
+  function tdUid() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+  function todoBtn(get, label, hold, item) {
+    var b = h('button', { type: 'button', cls: 'eo-tdbtn', title: 'Put this on your to-do list', text: '+ To-do' });
+    function mark() { var items = tdSplit(get()); var all = items.length && items.every(function (t) { return tdSeen()[tdKey(t)]; }); b.textContent = all ? '✓ On your to-dos' : '+ To-do'; b.classList.toggle('done', !!all); }
+    mark();
+    b.addEventListener('click', function () {
+      if (hold.firstChild) { hold.innerHTML = ''; return; }
+      var seen = tdSeen(), items = tdSplit(get());
+      if (!items.length) return;
+      var rows = items.map(function (t) {
+        var on = !seen[tdKey(t)];
+        var cb = h('input', { type: 'checkbox', 'aria-label': 'Add this one' }); cb.checked = on;
+        var inp = h('input', { type: 'text', cls: 'eo-in', value: t.length > 300 ? t.slice(0, 300) : t, 'aria-label': 'To-do' });
+        return { src: t, cb: cb, inp: inp, el: h('div', { cls: 'eo-tdrow' }, [cb, inp, seen[tdKey(t)] ? h('span', { cls: 'eo-hint', text: 'Already added' }) : null]) };
+      });
+      var due = h('input', { type: 'date', cls: 'eo-in', value: (item && item.deadline) || '', 'aria-label': 'Due date (optional)' });
+      var go = h('button', { type: 'button', cls: 'eo-btn eo-go', text: 'Add to my to-dos' });
+      function count() { var n = rows.filter(function (x) { return x.cb.checked && x.inp.value.trim(); }).length; go.disabled = !n; go.textContent = n > 1 ? 'Add ' + n + ' to my to-dos' : 'Add to my to-dos'; }
+      rows.forEach(function (x) { x.cb.addEventListener('change', count); x.inp.addEventListener('input', count); });
+      count();
+      go.addEventListener('click', function () {
+        var pick = rows.filter(function (x) { return x.cb.checked && x.inp.value.trim(); });
+        if (!pick.length) return;
+        go.disabled = true; go.textContent = 'Adding…';
+        addTodos(pick.map(function (x) { return x.inp.value.trim(); }), due.value || null, label).then(function (ok) {
+          if (!ok) { count(); return; }
+          tdMark(pick.map(function (x) { return tdKey(x.src); }).concat(pick.map(function (x) { return tdKey(x.inp.value); })));
+          hold.innerHTML = ''; mark();
+          say(pick.length > 1 ? pick.length + ' to-dos added to your list.' : 'Added to your to-do list.', 'ok');
+        });
+      });
+      hold.appendChild(h('div', { cls: 'eo-tdbox' }, [
+        h('p', { cls: 'eo-tdh', text: rows.length > 1 ? 'Each line becomes its own to-do. Untick any you don’t want, or edit the wording.' : 'Edit the wording if you like.' }),
+        h('div', { cls: 'eo-tdrows' }, rows.map(function (x) { return x.el; })),
+        h('div', { cls: 'eo-tdfoot' }, [h('label', { cls: 'eo-f' }, [h('span', { cls: 'eo-l', text: 'Due (optional)' }), due]), go,
+          h('button', { type: 'button', cls: 'eo-btn', text: 'Cancel', on: { click: function () { hold.innerHTML = ''; } } })])]));
+      var f = hold.querySelector('.eo-tdrow input[type=text]'); if (f) f.focus();
+    });
+    return b;
+  }
+  function addTodos(titles, due, label) {
+    var r = R.rep, from = 'From the end of day report, ' + dayLabel(r.report_date, true) + ' (' + label + ').';
+    return R.ctx.sb.auth.getSession().then(function (x) {
+      var me = x && x.data && x.data.session && x.data.session.user && x.data.session.user.id;
+      var rows = titles.map(function (t, i) { return { id: tdUid(), title: t.slice(0, 300), details: from, due: due, done: false, done_at: null, created_by: R.ctx.name || '', note_id: null, sort: i }; });
+      var mine = rows.map(function (o) { var c = {}; Object.keys(o).forEach(function (k) { c[k] = o[k]; }); c.assigned_user = me || null; c.assigned_to = null; c.assigned_name = R.ctx.name || ''; c.assigned_by = ''; return c; });
+      return R.ctx.sb.from('todos').insert(me ? mine : rows).then(function (res) {
+        // older set-ups have no assignee columns: an unassigned to-do still shows on your list
+        if (res.error && me && /assign|column|schema/i.test(res.error.message || '')) return R.ctx.sb.from('todos').insert(rows);
+        return res;
+      });
+    }).then(function (res) {
+      if (res && res.error) { say(/permission|policy|denied|42501/i.test(res.error.message + res.error.code) ? 'Your role can’t add to the to-do list.' : /todos|does not exist|schema cache/i.test(res.error.message || '') ? 'The to-do list isn’t set up yet. Open To-do on the Today page for the steps.' : 'Couldn’t add that. Try again.', 'err'); return false; }
+      return true;
+    }, function () { say('Couldn’t add that. Check your connection and try again.', 'err'); return false; });
   }
   function paintAvg() { var a = R.el.querySelector('#eo-avg'); if (a) a.textContent = avg(R.rep) == null ? '—' : money(avg(R.rep)); }
   function actions(ro) {
@@ -7642,13 +7715,15 @@ window.EDEN_COUNTRIES={"AW":["533","Aruba"],"AF":["004","Afghanistan"],"AO":["02
         var task = h('textarea', { cls: 'eo-in eo-ta', rows: '1', disabled: ro, placeholder: 'What needs doing', 'aria-label': 'Task ' + (i + 1), on: { input: function () { a.task = this.value; grow(this); changed(); } } }); task.value = a.task || '';
         var who = h('input', { cls: 'eo-in', type: 'text', list: 'eoPeople', disabled: ro, value: a.assigned || '', placeholder: 'Name', 'aria-label': 'Assigned to', on: { input: function () { a.assigned = this.value; changed(); } } });
         var due = h('input', { cls: 'eo-in', type: 'date', disabled: ro, value: a.deadline || '', 'aria-label': 'Deadline', on: { change: function () { a.deadline = this.value; changed(); } } });
+        var thold = h('div', { cls: 'eo-tdhold' }), tbtn = todoBtn(function () { return a.task; }, 'Action item', thold, a);
+        tbtn.hidden = !String(a.task || '').trim(); task.addEventListener('input', function () { tbtn.hidden = !String(a.task || '').trim(); });
         box.appendChild(h('div', { cls: 'eo-task' }, [
-          h('div', { cls: 'eo-task-top' }, [h('span', { cls: 'eo-task-n', text: String(i + 1) }), h('label', { cls: 'eo-f eo-grow' }, [h('span', { cls: 'eo-l', text: 'Task' }), task]),
+          h('div', { cls: 'eo-task-top' }, [h('span', { cls: 'eo-task-n', text: String(i + 1) }), h('label', { cls: 'eo-f eo-grow' }, [h('span', { cls: 'eo-l', text: 'Task' }), task]), tbtn,
             ro || r.action_items.length < 2 ? null : h('button', { type: 'button', cls: 'eo-x', 'aria-label': 'Remove task ' + (i + 1), title: 'Remove', text: '✕', on: { click: function () { r.action_items.splice(i, 1); paint(); changed(); } } })]),
           h('div', { cls: 'eo-task-meta' }, [
             h('label', { cls: 'eo-f' }, [h('span', { cls: 'eo-l', text: 'Assigned to' }), who]),
             h('div', { cls: 'eo-f' }, [h('span', { cls: 'eo-l', text: 'Priority' }), seg(PRIORITY.map(function (p) { return [p, p]; }), a.priority || '', ro, function (v) { a.priority = v; changed(); }, 'Priority')]),
-            h('label', { cls: 'eo-f' }, [h('span', { cls: 'eo-l', text: 'Deadline' }), due])])]));
+            h('label', { cls: 'eo-f' }, [h('span', { cls: 'eo-l', text: 'Deadline' }), due])]), thold]));
       });
       if (!ro) box.appendChild(h('button', { type: 'button', cls: 'eo-add', text: '+ Add another task', on: { click: function () { r.action_items.push({}); paint(); } } }));
       autoGrow(box);
