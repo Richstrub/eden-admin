@@ -4601,3 +4601,7 @@ dialog.pr-dlg .ed-btn.ghost{background:var(--fill);color:var(--ink)}
 .eo-tdrow input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--ember)}
 .eo-tdfoot{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
 @media print{.eo-tdbtn,.eo-tdhold{display:none!important}}
+.eo-lbtns{display:flex;align-items:center;gap:6px;flex:none}
+.eo-quick{font:inherit;font-size:.78rem;color:#5d5952;background:transparent;border:1px solid rgba(15,18,21,.18);border-radius:14px;padding:3px 8px;cursor:pointer;max-width:9.5em}
+.eo-quick:hover,.eo-quick:focus{border-color:var(--ember);color:var(--ink)}
+@media print{.eo-quick{display:none!important}}

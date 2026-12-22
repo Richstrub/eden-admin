@@ -7629,17 +7629,34 @@ window.EDEN_COUNTRIES={"AW":["533","Aruba"],"AF":["004","Afghanistan"],"AO":["02
     }
     if (type === 'actions') return actions(ro);
     if (type === 'tips') return tipsBox(ro);
-    var ta = h('textarea', { id: id, cls: 'eo-in eo-ta', rows: type === 'long' ? '3' : '1', disabled: ro, placeholder: ro ? '' : 'Nothing to note', on: { input: function () { r[k] = this.value; grow(this); changed(); if (tdb) tdb.hidden = !String(this.value || '').trim(); } } });
+    var ta = h('textarea', { id: id, cls: 'eo-in eo-ta', rows: type === 'long' ? '3' : '1', disabled: ro, placeholder: ro ? '' : 'Nothing to note', on: { input: function () { r[k] = this.value; grow(this); changed(); if (tdb) tdb.hidden = !realNote(this.value); } } });
     ta.value = r[k] || '';
-    if (NO_TODO.indexOf(k) !== -1) return h('label', { cls: 'eo-f eo-wide', 'for': id }, [h('span', { cls: 'eo-l', text: label }), ta]);
-    var hold = h('div', { cls: 'eo-tdhold' });
-    var tdb = todoBtn(function () { return r[k]; }, label, hold);
-    tdb.hidden = !String(r[k] || '').trim();
-    return h('div', { cls: 'eo-f eo-wide' }, [h('div', { cls: 'eo-lrow' }, [h('label', { cls: 'eo-l', 'for': id, text: label }), tdb]), ta, hold]);
+    var tdb = null, hold = null;
+    if (NO_TODO.indexOf(k) === -1) { hold = h('div', { cls: 'eo-tdhold' }); tdb = todoBtn(function () { return r[k]; }, label, hold); tdb.hidden = !realNote(r[k]); }
+    return h('div', { cls: 'eo-f eo-wide' }, [h('div', { cls: 'eo-lrow' }, [h('label', { cls: 'eo-l', 'for': id, text: label }), h('span', { cls: 'eo-lbtns' }, [ro ? null : quickFill(ta), tdb])]), ta, hold]);
   }
   /* ---------- issues → my to-do list ----------
      Any note on a report (an issue, a follow-up, an action item) can go on your to-do list. A note with several lines
      can become several to-dos. Added ones are remembered on this device so the button says so. */
+  /* a quick "None" for a box with nothing to report, or for every empty box in the section */
+  var NONE_RE = /^\s*(none|n\/?a|nothing( to (note|report))?|no)\s*\.?\s*$/i;
+  function realNote(v) { v = String(v || '').trim(); return !!v && !NONE_RE.test(v); }
+  function setBox(t, v) { t.value = v; t.dispatchEvent(new Event('input', { bubbles: true })); }
+  function quickFill(ta) {
+    var sel = h('select', { cls: 'eo-quick', 'aria-label': 'Quick fill' }, [h('option', { value: '', text: 'Quick fill' }), h('option', { value: 'none', text: 'None' }), h('option', { value: 'sec', text: 'None in every empty box in this section' }), h('option', { value: 'clear', text: 'Clear this box' })]);
+    sel.addEventListener('change', function () {
+      var v = sel.value; sel.value = '';
+      if (v === 'none') {
+        if (realNote(ta.value)) { say('This box already has notes. Pick “Clear this box” first if you want it to say None.', 'err'); return; }
+        setBox(ta, 'None');
+      } else if (v === 'sec') {
+        var card = ta.closest('.eo-card'), n = 0;
+        (card ? card.querySelectorAll('textarea.eo-ta[id^="eo-"]') : []).forEach(function (t) { if (!t.disabled && !String(t.value).trim()) { setBox(t, 'None'); n++; } });
+        say(n ? n + (n === 1 ? ' empty box' : ' empty boxes') + ' set to None.' : 'No empty boxes left in this section.', 'ok');
+      } else if (v === 'clear') { setBox(ta, ''); ta.focus(); }
+    });
+    return sel;
+  }
   var NO_TODO = ['compliments', 'exceptional', 'went_well', 'overview'];
   var TD_KEY = 'eden-eod-todos';
   function tdSeen() { try { return JSON.parse(localStorage.getItem(TD_KEY) || '{}'); } catch (e) { return {}; } }
@@ -7653,11 +7670,11 @@ window.EDEN_COUNTRIES={"AW":["533","Aruba"],"AF":["004","Afghanistan"],"AO":["02
   function tdUid() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
   function todoBtn(get, label, hold, item) {
     var b = h('button', { type: 'button', cls: 'eo-tdbtn', title: 'Put this on your to-do list', text: '+ To-do' });
-    function mark() { var items = tdSplit(get()); var all = items.length && items.every(function (t) { return tdSeen()[tdKey(t)]; }); b.textContent = all ? '✓ On your to-dos' : '+ To-do'; b.classList.toggle('done', !!all); }
+    function mark() { var items = tdSplit(get()).filter(realNote); var all = items.length && items.every(function (t) { return tdSeen()[tdKey(t)]; }); b.textContent = all ? '✓ On your to-dos' : '+ To-do'; b.classList.toggle('done', !!all); }
     mark();
     b.addEventListener('click', function () {
       if (hold.firstChild) { hold.innerHTML = ''; return; }
-      var seen = tdSeen(), items = tdSplit(get());
+      var seen = tdSeen(), items = tdSplit(get()).filter(realNote);
       if (!items.length) return;
       var rows = items.map(function (t) {
         var on = !seen[tdKey(t)];
