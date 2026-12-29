@@ -4136,3 +4136,29 @@ th.num .mc-sort{text-align:right}
 .ps-custom input{font:inherit;padding:5px 8px;border:1px solid rgba(42,46,51,.2);border-radius:8px;background:#fff}
 .ps-note{margin:-4px 0 0}
 .ps-head{width:100%;box-sizing:border-box;justify-content:stretch;align-items:stretch;grid-template-columns:minmax(0,1fr)}
+/* Financials → Profit and loss */
+.pl-ctl{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pl-tog{display:flex;align-items:center;gap:6px;font-size:.85rem;color:#6f7276;cursor:pointer}
+.pl-tog input{accent-color:#b0703f}
+.pl-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:6px 0 10px}
+.pl-head .an-h2{margin:0}
+.pl-nav button[disabled]{opacity:.4;cursor:default}
+.ps-kpi.pl-pos b{color:#3f7d4f}.ps-kpi.pl-neg b{color:#b3473d}
+.pl-card{margin-top:16px;border:1px solid #e6dfd3;border-radius:14px;background:#fff;padding:12px 16px}
+.pl-tools{display:flex;align-items:center;gap:8px;margin-bottom:10px}.pl-sp{flex:1}
+.pl-tbl th,.pl-tbl td{border-left:0;border-right:0}
+.pl-tbl thead th{background:#fbf8f3;vertical-align:bottom}
+.pl-tbl thead th b{display:block;font-weight:600}.pl-tbl thead th small{display:block;font-weight:400;color:#7a7d81;font-size:11px}
+.pl-tbl td.r,.pl-tbl th.r{text-align:right}
+.pl-tbl td small{display:block;color:#8a8d91;font-size:11px;line-height:1.2}
+.pl-tbl tbody th{font-weight:400;padding-left:22px}
+.pl-tbl tr.pl-h th{padding:14px 10px 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#b0703f;font-weight:600;background:transparent;border-bottom:1px solid #e6dfd3}
+.pl-tbl tr.pl-tot th,.pl-tbl tr.pl-tot td{font-weight:600;border-top:1px solid rgba(42,46,51,.25)}
+.pl-tbl tr.pl-mid th,.pl-tbl tr.pl-mid td{font-weight:600;background:#fbf8f3}
+.pl-tbl tr.pl-big th,.pl-tbl tr.pl-big td{font-weight:700;font-size:14px;background:#f4ede2;padding-top:10px;padding-bottom:10px}
+.pl-tbl tr.pl-big th,.pl-tbl tr.pl-mid th{padding-left:10px}
+.pl-tbl td.pl-tot,.pl-tbl th.pl-tot{background:rgba(176,112,63,.06)}
+.pl-tbl td.pl-negv span{color:#b3473d}
+.pl-notes{margin-top:12px}.pl-notes ul{margin:0 0 8px;padding-left:18px;color:#8a5a2b;font-size:.85rem;display:grid;gap:3px}
+@media print{.pl-ctl,.pl-nav,.pl-tools button,.ps-drop{display:none!important}.pl-card{border:0;padding:0}}
+.pl-tog{white-space:nowrap}

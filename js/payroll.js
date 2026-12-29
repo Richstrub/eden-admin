@@ -544,7 +544,8 @@
       h('a', { href: '#financials', 'data-sub': 'overview', text: 'Overview' }),
       h('a', { href: '#payroll', 'data-sub': 'week', text: 'Weekly payroll' }),
       h('a', { href: '#payroll/past', 'data-sub': 'past', text: 'Past payroll' }),
-      h('a', { href: '#financials/products', 'data-sub': 'products', text: 'Product sales' })
+      h('a', { href: '#financials/products', 'data-sub': 'products', text: 'Product sales' }),
+      h('a', { href: '#financials/pnl', 'data-sub': 'pnl', text: 'Profit and loss' })
     ]);
     wrap.appendChild(h('div', { cls: 'an-head' }, [h('div', null, [h('p', { cls: 'sc-eyebrow', text: 'Owner only' }), h('h1', { cls: 'sc-week', text: 'Financials' })]), tabs]));
     P.pane = h('div', { cls: 'pr-pane' });
@@ -575,6 +576,7 @@
     var el = P.pane; el.innerHTML = ''; P.refs = {};
     if (P.sub === 'products') { if (window.EdenProducts) window.EdenProducts.show(el, P.ctx); return; }
     if (P.sub === 'overview') { paintOverview(el, loading); return; }
+    if (P.sub === 'pnl') { paintPnl(el, loading); return; }
     if (P.sub === 'past') { paintPast(el, loading); return; }
     if (loading && !P.row) { el.appendChild(h('p', { cls: 'an-sub', text: 'Loading…' })); return; }
     if (P.missing) { el.appendChild(setupNote('supabase/payroll.sql')); return; }
@@ -1394,6 +1396,137 @@
     return box;
   }
   function showTip(cb, tip, html, x, y) { tip.innerHTML = html; tip.hidden = false; var bw = cb.box.clientWidth; tip.style.left = Math.min(Math.max(x - 80, 0), bw - 170) + 'px'; tip.style.top = (y - 10) + 'px'; }
+  /* ----- Financials: Profit and loss --------------------------------------------------------------------------
+     A restaurant P&L built from what's already here: net sales (food / beverage) from each week's Square files,
+     cost of goods from invoices scanned in Inventory (by invoice date), labor from the payroll (the payroll company's
+     invoice less tips), card fees from the Transactions file, and rent. Sales tax and tips pass through and are left
+     out. Weeks run Sunday to Saturday; a week goes in the month (quarter, year) that holds its Wednesday, so every week
+     is counted once. The Square loan is shown below the profit: repaying it is cash out, not an expense. */
+  var PL = { by: 'month', n: 6, pct: true };
+  try { var plS = JSON.parse(localStorage.getItem('eden-pnl') || '{}'); if (plS.by) PL.by = plS.by; if (plS.pct === false) PL.pct = false; } catch (e) {}
+  var PL_BY = [['week', 'Week', 8], ['month', 'Month', 6], ['quarter', 'Quarter', 4], ['year', 'Year', 3]];
+  function plKey(week) {
+    var d = addDays(new Date(week + 'T12:00:00'), 3), y = d.getFullYear(), m = d.getMonth();
+    if (PL.by === 'week') return week;
+    if (PL.by === 'month') return y + '-' + String(m + 1).padStart(2, '0');
+    if (PL.by === 'quarter') return y + '-Q' + (Math.floor(m / 3) + 1);
+    return String(y);
+  }
+  function plName(k, ws) {
+    if (PL.by === 'week') { var d = new Date(k + 'T12:00:00'), e = addDays(d, 6); return { a: 'Week of ' + (d.getMonth() + 1) + '/' + d.getDate(), b: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' – ' + e.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }; }
+    var n = ws.length + (ws.length === 1 ? ' week' : ' weeks');
+    if (PL.by === 'month') { var p = k.split('-'); return { a: new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }), b: n }; }
+    if (PL.by === 'quarter') { var q = k.split('-'); return { a: q[1] + ' ' + q[0], b: n }; }
+    return { a: k, b: n };
+  }
+  function plLines(ws) {   // ws newest first, like OV.weeks
+    var d = cashFlowData(ws), t = d.t, b = d.buy;
+    var wages = r2(ws.reduce(function (a, w) { return a + (w.s.wages || 0); }, 0)), split = r2(t.mgmt + t.boh + t.foh), other = r2(t.cost - Math.max(wages, split) - t.comm);
+    var wun = r2(wages - split); if (wun < 1) wun = 0;
+    // rent by calendar month: once for each month the weeks belong to (by week, it lands in the week holding the 1st)
+    if (PL.by !== 'week') { var ms = {}; ws.forEach(function (w) { var d = addDays(new Date(w.week + 'T12:00:00'), 3); ms[d.getFullYear() + '-' + d.getMonth()] = 1; });
+      var fx = FIXED.reduce(function (a, f) { return a + f.amount; }, 0); b.bfixed = r2(fx * Object.keys(ms).length); }
+    var L = {
+      food: t.food, bev: t.bev, unsplit: t.unsplit, sales: t.net,
+      cfood: b.bfood, cbev: b.bbev, cpaper: b.bpaper, cogs: r2(b.bfood + b.bbev + b.bpaper),
+      mgmt: t.mgmt, boh: t.boh, foh: t.foh, wun: wun, comm: t.comm, ptax: Math.max(0, other), labor: t.cost,
+      rent: b.bfixed, fees: t.fees, oth: b.bother, opex: r2(b.bfixed + t.fees + b.bother),
+      loan: t.loan, weeks: ws.length, noFees: t.noFees || 0, est: t.est, noInv: ws.length - t.inv, noSplit: t.noSplit, invs: b.list.length
+    };
+    L.gross = r2(L.sales - L.cogs); L.prime = r2(L.cogs + L.labor); L.net = r2(L.gross - L.labor - L.opex); L.cash = r2(L.net - L.loan);
+    return L;
+  }
+  var PL_ROWS = [
+    ['h', 'Sales'], ['food', 'Food sales'], ['bev', 'Beverage sales'], ['unsplit', 'Sales not split into food / beverage', 'opt'], ['sales', 'Total net sales', 'tot'],
+    ['h', 'Cost of goods sold'], ['cfood', 'Food purchases', 'food'], ['cbev', 'Beverage purchases', 'bev'], ['cpaper', 'Paper goods', 'opt'], ['cogs', 'Total cost of goods', 'tot'],
+    ['gross', 'Gross profit', 'big'],
+    ['h', 'Labor'], ['mgmt', 'Management', 'opt'], ['boh', 'Kitchen', 'opt'], ['foh', 'Front of house (less tips)', 'opt'], ['wun', 'Wages (not split by area)', 'opt'], ['comm', 'Commission', 'opt'], ['ptax', 'Payroll taxes & fees'], ['labor', 'Total labor', 'tot'],
+    ['prime', 'Prime cost (goods + labor)', 'mid'],
+    ['h', 'Operating expenses'], ['rent', 'Rent & fixed costs'], ['fees', 'Card processing fees'], ['oth', 'Delivery & other purchases'], ['opex', 'Total operating expenses', 'tot'],
+    ['net', 'Net operating profit', 'big'],
+    ['h', 'Below the line'], ['loan', 'Square loan repayment'], ['cash', 'Cash left after the loan', 'tot']
+  ];
+  function plPct(k, L) {   // food and beverage cost against their own sales; everything else against total net sales
+    var base = k === 'cfood' ? L.food : k === 'cbev' ? L.bev : L.sales;
+    if (k === 'food' || k === 'bev' || k === 'unsplit') base = L.sales;
+    if (k === 'sales' || !base) return '';
+    return (L[k] / base * 100).toFixed(1) + '%';
+  }
+  function paintPnl(el, loading) {
+    if (loading || !OV.weeks) { el.appendChild(h('p', { cls: 'an-sub', text: 'Loading…' })); return; }
+    if (P.missing) { el.appendChild(setupNote('supabase/payroll.sql')); return; }
+    if (OV.err) el.appendChild(h('p', { cls: 'pr-err', text: OV.err }));
+    var all = OV.weeks.filter(function (w) { return w.s && (w.s.net || w.s.cost); });
+    var save = function () { try { localStorage.setItem('eden-pnl', JSON.stringify({ by: PL.by, pct: PL.pct })); } catch (e) {} };
+    var seg = h('div', { cls: 'fn-range', role: 'group', 'aria-label': 'Columns' }, PL_BY.map(function (o) {
+      return h('button', { type: 'button', cls: 'fn-rbtn', 'aria-pressed': PL.by === o[0] ? 'true' : 'false', text: o[1], on: { click: function () { PL.by = o[0]; PL.off = 0; save(); paint(false); } } });
+    }));
+    var pctT = h('label', { cls: 'pl-tog' }, [h('input', { type: 'checkbox', checked: PL.pct ? true : null, on: { change: function (e) { PL.pct = e.target.checked; save(); paint(false); } } }), ' % of sales']);
+    el.appendChild(h('div', { cls: 'fn-top' }, [h('p', { cls: 'an-sub', text: 'Sales, cost of goods, labor and other costs, and the profit left over. Built from Weekly payroll (sales, labor, card fees) and the invoices scanned in Inventory.' }), h('div', { cls: 'pl-ctl' }, [seg, pctT])]));
+    if (!all.length) {
+      el.appendChild(h('div', { cls: 'pr-setup' }, [h('h2', { cls: 'an-h2', text: 'No weeks yet' }), h('p', { text: 'Open Weekly payroll and drop in the week’s Square files; each week with sales shows up here.' }), h('a', { cls: 'ed-btn small', href: '#payroll', text: 'Go to Weekly payroll' })]));
+      return;
+    }
+    // group the weeks (newest first)
+    var groups = [], idx = {};
+    all.forEach(function (w) { var k = plKey(w.week); if (!(k in idx)) { idx[k] = groups.length; groups.push({ key: k, ws: [] }); } groups[idx[k]].ws.push(w); });
+    var n = (PL_BY.filter(function (o) { return o[0] === PL.by; })[0] || [0, 0, 6])[2];
+    PL.off = Math.max(0, Math.min(PL.off || 0, Math.max(0, groups.length - n)));
+    var shown = groups.slice(PL.off, PL.off + n).reverse();   // oldest on the left
+    var cols = shown.map(function (g) { return { name: plName(g.key, g.ws), L: plLines(g.ws), g: g }; });
+    var allWs = [].concat.apply([], shown.map(function (g) { return g.ws; })).sort(function (a, b) { return a.week < b.week ? 1 : -1; });
+    var T = plLines(allWs);
+    // headline: the newest column shown
+    var cur = cols[cols.length - 1], Lc = cur.L, pc = function (v, b) { return b ? (v / b * 100).toFixed(1) + '%' : '–'; };
+    var tile = function (t, v, s, cls) { return h('div', { cls: 'ps-kpi' + (cls ? ' ' + cls : '') }, [h('small', { text: t }), h('b', { text: v }), h('span', { text: s })]); };
+    var nav = h('div', { cls: 'ps-nav pl-nav' }, [
+      h('button', { type: 'button', cls: 'ed-btn small', text: '← Earlier', disabled: PL.off + n >= groups.length ? true : null, on: { click: function () { PL.off += n; paint(false); } } }),
+      h('button', { type: 'button', cls: 'ed-btn small', text: 'Later →', disabled: PL.off <= 0 ? true : null, on: { click: function () { PL.off = Math.max(0, PL.off - n); paint(false); } } })
+    ]);
+    el.appendChild(h('div', { cls: 'pl-head' }, [
+      h('h2', { cls: 'an-h2', text: cur.name.a + (PL.by === 'week' ? '' : ' · ' + cur.name.b) }), nav
+    ]));
+    el.appendChild(h('div', { cls: 'ps-kpis' }, [
+      tile('Net sales', money0(Lc.sales), Lc.weeks + (Lc.weeks === 1 ? ' week' : ' weeks')),
+      tile('Cost of goods', pc(Lc.cogs, Lc.sales), money0(Lc.cogs) + ' · food ' + pc(Lc.cfood, Lc.food) + ', bev ' + pc(Lc.cbev, Lc.bev)),
+      tile('Labor', pc(Lc.labor, Lc.sales), money0(Lc.labor)),
+      tile('Prime cost', pc(Lc.prime, Lc.sales), money0(Lc.prime) + ' · goods + labor'),
+      tile('Net operating profit', money0(Lc.net), pc(Lc.net, Lc.sales) + ' of sales', Lc.net < 0 ? 'pl-neg' : 'pl-pos')
+    ]));
+    // the statement
+    var many = cols.length > 1;
+    var head = h('tr', null, [h('th', { text: '' })].concat(cols.map(function (c) { return h('th', { cls: 'r' }, [h('b', { text: c.name.a }), h('small', { text: c.name.b })]); })).concat(many ? [h('th', { cls: 'r pl-tot' }, [h('b', { text: 'Total' }), h('small', { text: T.weeks + ' weeks' })])] : []));
+    var body = PL_ROWS.filter(function (r) { return r[2] !== 'opt' || T[r[0]]; }).map(function (r) {
+      if (r[0] === 'h') return h('tr', { cls: 'pl-h' }, h('th', { colspan: String(cols.length + (many ? 2 : 1)), text: r[1] }));
+      var cell = function (L, tot) {
+        var v = L[r[0]], neg = v < 0 && /gross|net|cash/.test(r[0]);
+        return h('td', { cls: 'r' + (tot ? ' pl-tot' : '') + (neg ? ' pl-negv' : '') }, [h('span', { text: money0s(v) }), PL.pct ? h('small', { text: plPct(r[0], L) }) : null]);
+      };
+      return h('tr', { cls: r[2] ? 'pl-' + r[2] : '' }, [h('th', { text: r[1] })].concat(cols.map(function (c) { return cell(c.L); })).concat(many ? [cell(T, true)] : []));
+    });
+    var tbl = h('table', { cls: 'fn-tbl pl-tbl' }, [h('thead', null, head), h('tbody', null, body)]);
+    var csv = h('button', { type: 'button', cls: 'ed-btn small', text: 'Download CSV', on: { click: function () {
+      var lines = [['', ].concat(cols.map(function (c) { return c.name.a; })).concat(many ? ['Total'] : [])];
+      PL_ROWS.forEach(function (r) { if (r[0] === 'h') { lines.push([r[1]]); return; } if (r[2] === 'opt' && !T[r[0]]) return; lines.push([r[1]].concat(cols.map(function (c) { return r2(c.L[r[0]]); })).concat(many ? [r2(T[r[0]])] : [])); });
+      var txt = lines.map(function (x) { return x.map(function (c) { c = String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\n');
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv' })); a.download = 'eden-profit-and-loss-' + PL.by + '-' + shown[0].ws[shown[0].ws.length - 1].week + '.csv'; a.click();
+    } } });
+    var print = h('button', { type: 'button', cls: 'ed-btn small', text: 'Print', on: { click: function () { window.print(); } } });
+    el.appendChild(h('div', { cls: 'pl-card' }, [h('div', { cls: 'pl-tools' }, [h('b', { text: 'Profit and loss' }), h('span', { cls: 'pl-sp' }), csv, print]), h('div', { cls: 'fn-tblw' }, tbl)]));
+    // what's missing or estimated
+    var notes = [];
+    if (T.noFees) notes.push('Card processing fees aren’t in for ' + T.noFees + ' of these ' + T.weeks + ' weeks (drop each week’s Square Transactions CSV on Weekly payroll).');
+    if (T.noInv) notes.push(T.noInv + (T.noInv === 1 ? ' week has' : ' weeks have') + ' no payroll company invoice yet, so labor there is pay only, without payroll taxes and fees.');
+    if (T.est) notes.push(T.est + (T.est === 1 ? ' week uses' : ' weeks use') + ' the estimated payroll invoice.');
+    if (T.noSplit) notes.push(T.noSplit + (T.noSplit === 1 ? ' week has' : ' weeks have') + ' no Item sales file, so its sales aren’t split into food and beverage.');
+    if (!T.invs) notes.push(OV.invErr ? 'Invoices couldn’t be loaded (run supabase/invoices.sql), so cost of goods is empty.' : 'No invoices scanned in Inventory are dated in these weeks yet, so cost of goods is empty.');
+    el.appendChild(h('div', { cls: 'pl-notes' }, [
+      notes.length ? h('ul', null, notes.map(function (t) { return h('li', { text: t }); })) : null,
+      h('p', { cls: 'an-sub', text: 'Cost of goods is what was bought (invoices by invoice date), not adjusted for inventory on hand. Food and beverage purchases show as a % of food and beverage sales; everything else is a % of total net sales. Labor is the payroll company’s invoice less tips. Rent ($6,000) counts on the 1st of each month. Sales tax and tips pass through and are left out. A week goes in the ' + (PL.by === 'week' ? 'month' : PL.by) + ' that holds its Wednesday.' })
+    ]));
+  }
+  function money0s(n) { n = Math.round(+n || 0); return (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US'); }
+  function money0(n) { return money0s(n); }
   /* ----- Financials: cash flow (Sankey) ---------------------------------------------------------------------
      Where the money from sales goes: net sales, sales tax and tips come in; sales tax goes to the state, tips to the
      staff, payroll (wages, commission, and the payroll company's taxes and fees) out, and the rest is left for
@@ -2922,11 +3055,11 @@
       P.ctx = ctx;
       if (P.el !== ctx.el || !ctx.el.firstChild) { P.el = ctx.el; shell(); }
       if (ctx.sub === 'rates') { location.hash = '#employees'; return; }   // pay rates moved to Team → Employees
-      var sub = { overview: 'overview', past: 'past', products: 'products' }[ctx.sub] || 'week';
+      var sub = { overview: 'overview', past: 'past', products: 'products', pnl: 'pnl' }[ctx.sub] || 'week';
       if (sub === 'products') { P.sub = sub; flush().then(function () { paint(false); }); return; }
       var first = !P.week;
       if (first) P.week = addDays(sunday(new Date()), -7);   // payroll is usually done for the week that just ended
-      if (sub === 'overview' || sub === 'past') { P.sub = sub; flush().then(loadOverview); return; }
+      if (sub === 'overview' || sub === 'past' || sub === 'pnl') { P.sub = sub; flush().then(loadOverview); return; }
       if (sub !== P.sub || first || !P.row) { P.sub = sub; flush().then(load); }
       else paint(false);
     },
