@@ -1524,6 +1524,7 @@
       var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv' })); a.download = 'eden-profit-and-loss-' + PL.by + '-' + shown[0].ws[shown[0].ws.length - 1].week + '.csv'; a.click();
     } } });
     var print = h('button', { type: 'button', cls: 'ed-btn small', text: 'Print', on: { click: function () { window.print(); } } });
+    el.appendChild(plCharts(cols, T, many));
     el.appendChild(h('div', { cls: 'pl-card' }, [h('div', { cls: 'pl-tools' }, [h('b', { text: 'Profit and loss' }), h('span', { cls: 'pl-sp' }), csv, print]), h('div', { cls: 'fn-tblw' }, tbl)]));
     // what's missing or estimated
     var notes = [];
@@ -1536,6 +1537,72 @@
       notes.length ? h('ul', null, notes.map(function (t) { return h('li', { text: t }); })) : null,
       h('p', { cls: 'an-sub', text: 'Cost of goods is what was bought (invoices by invoice date), not adjusted for inventory on hand. Food and beverage purchases show as a % of food and beverage sales; everything else is a % of total net sales. Labor is the payroll company’s invoice less tips. Expenses come from Invoices (bills, purchases and automatic payments, by their accounts); automatic payments count once in each month they’re paid. Sales tax and tips pass through and are left out. A week goes in the ' + (PL.by === 'week' ? 'month' : PL.by) + ' that holds its Wednesday.' })
     ]));
+  }
+  /* the P&L as charts: where each dollar of sales went, the key percentages, food and beverage cost, expenses by account */
+  var PLC = { cogs: '#3f7d74', labor: '#b0703f', opex: '#4d6a8a', profit: '#5d7a64', loss: '#c9645a', prime: '#2a2e33', food: '#3f7d74', bev: '#7a5f98' };
+  function plCharts(cols, T, many) {
+    var cats = cols.map(function (c) { return PL.by === 'week' ? c.name.a.replace('Week of ', '') : c.name.a; }), Ls = cols.map(function (c) { return c.L; });
+    var pc = function (v, b) { return b ? v / b * 100 : null; }, pt = function (v) { return v == null ? '–' : v.toFixed(1) + '%'; };
+    var row = function (c, l, v) { return '<span><i style="background:' + c + '"></i>' + l + ' ' + v + '</span>'; };
+    var wrap = h('div', { cls: 'fn-charts pl-charts' });
+    // 1. each period's sales, split into what it paid for and what was left
+    wrap.appendChild(h('div', { cls: 'pl-wide' }, vbars({ title: 'Where each dollar of sales went', stack: true, cats: cats, height: 250,
+      series: [{ label: 'Cost of goods', color: PLC.cogs, values: Ls.map(function (L) { return L.cogs; }) }, { label: 'Labor', color: PLC.labor, values: Ls.map(function (L) { return L.labor; }) },
+        { label: 'Operating expenses', color: PLC.opex, values: Ls.map(function (L) { return L.opex; }) }, { label: 'Net operating profit', color: PLC.profit, values: Ls.map(function (L) { return Math.max(0, L.net); }) }],
+      sub: 'Each bar is that ' + PL.by + '’s net sales: cost of goods, labor and operating expenses, and the profit left on top. A loss shows as costs above the sales line.',
+      tip: function (i) { var L = Ls[i]; return '<b>' + cols[i].name.a + '</b>' + row(PLC.cogs, 'Cost of goods', money0(L.cogs) + ' · ' + pt(pc(L.cogs, L.sales))) + row(PLC.labor, 'Labor', money0(L.labor) + ' · ' + pt(pc(L.labor, L.sales))) + row(PLC.opex, 'Operating expenses', money0(L.opex) + ' · ' + pt(pc(L.opex, L.sales))) + row(L.net < 0 ? PLC.loss : PLC.profit, L.net < 0 ? 'Loss' : 'Profit', money0(L.net) + ' · ' + pt(pc(L.net, L.sales))) + '<span>Net sales ' + money0(L.sales) + '</span>'; } })));
+    // 2. the percentages a restaurant watches
+    wrap.appendChild(plLine({ title: 'Cost percentages', cats: cats, tipTitle: function (i) { return cols[i].name.a; },
+      series: [{ label: 'Prime cost', color: PLC.prime, values: Ls.map(function (L) { return pc(L.prime, L.sales); }) }, { label: 'Labor', color: PLC.labor, values: Ls.map(function (L) { return pc(L.labor, L.sales); }) },
+        { label: 'Cost of goods', color: PLC.cogs, values: Ls.map(function (L) { return pc(L.cogs, L.sales); }) }, { label: 'Net profit', color: PLC.profit, values: Ls.map(function (L) { return pc(L.net, L.sales); }) }],
+      sub: '% of net sales. Prime cost is cost of goods plus labor.' }));
+    // 3. food cost against food sales, beverage cost against beverage sales
+    wrap.appendChild(vbars({ title: 'Food and beverage cost %', cats: cats, fmt: function (v) { return Math.round(v) + '%'; },
+      series: [{ label: 'Food cost', color: PLC.food, values: Ls.map(function (L) { return pc(L.cfood, L.food) || 0; }) }, { label: 'Beverage cost', color: PLC.bev, values: Ls.map(function (L) { return pc(L.cbev, L.bev) || 0; }) }],
+      sub: 'Food purchases ÷ food sales, beverage purchases ÷ beverage sales.',
+      tip: function (i) { var L = Ls[i]; return '<b>' + cols[i].name.a + '</b>' + row(PLC.food, 'Food cost', pt(pc(L.cfood, L.food)) + ' · ' + money0(L.cfood) + ' of ' + money0(L.food)) + row(PLC.bev, 'Beverage cost', pt(pc(L.cbev, L.bev)) + ' · ' + money0(L.cbev) + ' of ' + money0(L.bev)); } }));
+    // 4. operating expenses by account, for everything shown
+    var A = window.EdenAcct, ex = Object.keys(T).filter(function (k) { return k.indexOf('a:') === 0 && T[k] > 0; }).map(function (k) { return { label: A ? A.acct(k.slice(2)).name : k.slice(2), v: T[k] }; });
+    if (T.fees) ex.push({ label: 'Card processing fees', v: T.fees });
+    ex.sort(function (a, b) { return b.v - a.v; });
+    if (ex.length) wrap.appendChild(h('div', { cls: 'pl-wide' }, hbars({ title: 'Operating expenses by account' + (many ? ' · ' + T.weeks + ' weeks' : ''), series: [{ label: 'Expenses', color: PLC.opex }], fmt: money0, axis: axMoney,
+      rows: ex.map(function (x) { return { label: x.label, parts: [x.v], tip: '<b>' + x.label + '</b><span>' + money0(x.v) + ' · ' + pt(pc(x.v, T.sales)) + ' of net sales</span>' }; }),
+      sub: 'Bills, purchases and automatic payments by account (from Invoices), with Square’s card fees.', unit: 'account', xName: 'Account' })));
+    return wrap;
+  }
+  // a few lines on one % axis
+  function plLine(o) {
+    var cb = chartBox(o.title, o.series.map(function (x) { return [x.label, x.color, true]; }));
+    var W = 760, H = 230, L = 52, R = 52, T0 = 14, B = 30, n = o.cats.length;
+    var vals = [].concat.apply([], o.series.map(function (x) { return x.values; })).filter(function (v) { return v != null; });
+    var hi = Math.max.apply(null, vals.concat([10])), lo = Math.min.apply(null, vals.concat([0]));
+    var top = Math.ceil(hi / 10) * 10, bot = Math.floor(lo / 10) * 10;
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'fn-svg', role: 'img', 'aria-label': o.title });
+    var y = function (v) { return T0 + (H - T0 - B) * (1 - (v - bot) / ((top - bot) || 1)); }, band = (W - L - R) / Math.max(1, n), x = function (i) { return L + band * i + band / 2; };
+    var steps = (top - bot) / 10 > 6 ? 20 : 10;
+    for (var v = bot; v <= top + 1e-9; v += steps) { svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: v === 0 ? 'fn-base' : 'fn-grid' })); var t = svgEl('text', { x: L - 8, y: y(v) + 4, class: 'fn-ax', 'text-anchor': 'end' }); t.textContent = v + '%'; svg.appendChild(t); }
+    o.series.forEach(function (sx) {
+      var d = '', pts = sx.values.map(function (v, i) { return v == null ? null : [x(i), y(v)]; });
+      pts.forEach(function (p) { if (p) d += (d ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1); });
+      svg.appendChild(svgEl('path', { d: d, fill: 'none', stroke: sx.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      pts.forEach(function (p) { if (p) svg.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 4, fill: sx.color, stroke: '#fff', 'stroke-width': 2 })); });
+      var lp = pts[pts.length - 1]; if (lp) { var lt = svgEl('text', { x: lp[0] + 8, y: lp[1] + 4, class: 'fn-lab' }); lt.textContent = sx.values[sx.values.length - 1].toFixed(0) + '%'; svg.appendChild(lt); }
+    });
+    o.cats.forEach(function (c, i) {
+      if (n <= 13 || i % Math.ceil(n / 13) === 0) { var t = svgEl('text', { x: x(i), y: H - 10, class: 'fn-ax', 'text-anchor': 'middle' }); t.textContent = c; svg.appendChild(t); }
+      var hit = svgEl('rect', { x: L + band * i, y: T0, width: band, height: H - T0 - B, fill: 'transparent' });
+      hit.addEventListener('mouseenter', function () { hit.setAttribute('fill', 'rgba(15,18,21,.04)'); var sc = svg.getBoundingClientRect().width / W;
+        showTip(cb, cb.tip, '<b>' + o.tipTitle(i) + '</b>' + o.series.map(function (sx) { return '<span><i style="background:' + sx.color + '"></i>' + sx.label + ' ' + (sx.values[i] == null ? '–' : sx.values[i].toFixed(1) + '%') + '</span>'; }).join(''), x(i) * sc, T0 * sc + 20); });
+      hit.addEventListener('mouseleave', function () { hit.setAttribute('fill', 'transparent'); cb.tip.hidden = true; });
+      svg.appendChild(hit);
+    });
+    if (o.sub) cb.box.appendChild(h('p', { cls: 'fn-sk-sub', text: o.sub }));
+    cb.box.appendChild(svg);
+    if (window.EdenReport) window.EdenReport.wire(cb.box, function () {
+      return { title: o.title, sub: o.sub, x: o.cats, kind: 'line', fmt: function (v) { return v == null ? '–' : v.toFixed(1) + '%'; }, axis: function (v) { return Math.round(v) + '%'; },
+        series: o.series.map(function (sx) { return { name: sx.label, color: sx.color, values: sx.values }; }) };
+    });
+    return cb.box;
   }
   function money0s(n) { n = Math.round(+n || 0); return (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US'); }
   function money0(n) { return money0s(n); }
