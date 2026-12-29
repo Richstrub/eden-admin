@@ -4247,3 +4247,13 @@ th.num .mc-sort{text-align:right}
 .pl-spark{width:100%;height:64px;display:block;margin-top:4px;overflow:visible}
 .pl-pcx{display:flex;justify-content:space-between;font-size:.7rem;color:#9a9da1}
 .pl-cnote{margin-top:6px}
+.pl-cgrid{grid-template-columns:minmax(0,1fr)!important;gap:10px}
+.pl-pc{grid-template-columns:220px minmax(0,1fr);gap:18px;align-items:center}
+.pl-pcl{display:grid;gap:4px}.pl-pcr{min-width:0}
+.pl-pc .pl-how{color:#9a9da1}
+.pl-spark{height:auto;aspect-ratio:860/120;margin:0}
+.pl-sk-v{font-size:12px;fill:#4a4d51;font-variant-numeric:tabular-nums}.pl-sk-v.last{font-weight:700;fill:#1f2328}
+.pl-sk-x{font-size:11px;fill:#8a8d91}.pl-sk-avg{font-size:11px;fill:#7f7a71}
+@media (max-width:760px){.pl-pc{grid-template-columns:minmax(0,1fr)}}
+.pl-sk-v{paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+.pl-pc .pl-avgt{color:#7f7a71}
