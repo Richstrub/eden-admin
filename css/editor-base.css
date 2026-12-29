@@ -166,17 +166,17 @@ td.lib-ok{color:#4f9a5d}
 td.lib-no{color:#c0492b}
 .lib-tbtn{background:none;border:0;padding:4px 6px;font:inherit;font-size:.82rem;color:var(--stone,#6b655c);cursor:pointer;border-radius:4px}
 .lib-tbtn:hover{color:var(--ink);background:rgba(0,0,0,.05)}
-.lib-tbtn:first-child{color:var(--ember);font-weight:500}
+
 .lib-tbtn:disabled{opacity:.4;cursor:default;background:none}
 .lib-acts{gap:2px}
-.lib-row .lib-acts .lib-tbtn:not(:first-child){opacity:0;transition:opacity .12s}
-.lib-row:hover .lib-acts .lib-tbtn:not(:first-child),.lib-row:focus-within .lib-acts .lib-tbtn:not(:first-child),.lib-row.is-open .lib-acts .lib-tbtn:not(:first-child){opacity:1}
-@media (hover:none){.lib-row .lib-acts .lib-tbtn:not(:first-child){opacity:1}}
+.lib-row .lib-acts .lib-tbtn{opacity:0;transition:opacity .12s}
+.lib-row:hover .lib-acts .lib-tbtn,.lib-row:focus-within .lib-acts .lib-tbtn,.lib-row.is-open .lib-acts .lib-tbtn{opacity:1}
+@media (hover:none){.lib-row .lib-acts .lib-tbtn{opacity:1}}
 .lib-todo{grid-column:1/-1;margin:0;padding:8px 0 0 18px;font-size:.82rem;color:#9a3a22;line-height:1.5}
 /* actions: Edit always first and left-aligned in a fixed column, so every Edit lines up */
 .iv-table.lib-table td.lib-actc,.iv-table.lib-table th.lib-actc{text-align:left;width:190px;min-width:190px}
 .lib-actc .lib-acts{display:flex;justify-content:flex-start}
-.lib-acts .lib-tbtn:first-child{width:52px;text-align:left}
+
 /* item editor, laid out like the sketch */
 .lib-ed{display:grid;gap:0;max-width:1100px}
 .lib-ed-top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;padding:4px 0 16px}
@@ -204,3 +204,10 @@ td.lib-no{color:#c0492b}
 .lib-invlink{justify-self:start;text-decoration:none;margin-top:4px}
 .lib-o.tgt{font-size:.8rem}
 .lib-recs{display:grid;gap:6px}
+
+.lib-row.lib-click{cursor:pointer}
+.lib-row.lib-click:hover td{background:#faf8f4}
+.lib-row .iv-namebtn::after{content:"›";display:inline-block;margin-left:8px;color:var(--stone,#9a958c);transition:transform .15s}
+.lib-row.is-open .iv-namebtn::after{transform:rotate(90deg)}
+.lib-menujump{justify-self:start;color:var(--ember)!important;padding-left:0}
+.iv-table.lib-table td.lib-actc,.iv-table.lib-table th.lib-actc{width:150px;min-width:150px}

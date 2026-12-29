@@ -1131,6 +1131,7 @@
       R.appendChild(libLine('Dryness', ds));
     }
     if (invLink) R.appendChild(invLink);
+    var mj = libEl('button', 'lib-tbtn lib-menujump', 'Open in the menu editor'); mj.type = 'button'; mj.onclick = function () { edJump({ ti: r.ti, gi: r.gi, ii: r.ii }); }; L.appendChild(mj);
     top.appendChild(L); top.appendChild(R); wrap.appendChild(top);
     // ---- pricing
     wrap.appendChild(libPricing(r, inv, kind, upd, body));
@@ -1520,15 +1521,17 @@
   function libRow(r, body, tb) {
     var it = r.it, key = r.ti + ':' + r.gi + ':' + it.name, tr = libEl('tr', 'iv-row lib-row st-' + r.st), open = !!LIB.open[key];
     if (open) tr.classList.add('is-open');
-    var nm = libEl('td', 'iv-name'); var nb = libEl('button', 'iv-namebtn', it.name); nb.type = 'button'; nb.title = 'Open in the menu editor';
-    nb.onclick = function () { edJump({ ti: r.ti, gi: r.gi, ii: r.ii }); }; nm.appendChild(nb); tr.appendChild(nm);
+    // click anywhere on the row (or its name) to open or close its editor
+    function toggle() { if (LIB.open[key]) delete LIB.open[key]; else LIB.open[key] = 1; libPaint(body); }
+    var nm = libEl('td', 'iv-name'); var nb = libEl('button', 'iv-namebtn', it.name); nb.type = 'button'; nb.setAttribute('aria-expanded', open ? 'true' : 'false'); nb.title = open ? 'Close the editor' : 'Edit this item';
+    nb.onclick = function (ev) { ev.stopPropagation(); toggle(); }; nm.appendChild(nb); tr.appendChild(nm);
+    tr.classList.add('lib-click'); tr.addEventListener('click', function (ev) { if (ev.target.closest('button,a,input,select,textarea')) return; toggle(); });
     var st = libEl('td', 'lib-stc'); var sp = libEl('span', 'lib-st', LIB_ST[r.st]); st.appendChild(sp); tr.appendChild(st);
     var ptd = libEl('td', 'r lib-price'); tr.appendChild(ptd);
     var cells = {};
     ['Description', 'About page', 'Cost', 'Square'].forEach(function (n) { cells[n] = libEl('td'); tr.appendChild(cells[n]); });
     var ac = libEl('td', 'lib-actc'), acts = libEl('div', 'lib-acts');
     function tbtn(text, label, fn) { var b = btn(text, label, fn); b.className = 'lib-tbtn'; return b; }
-    acts.appendChild(tbtn(open ? 'Done' : 'Edit', (open ? 'Close ' : 'Edit ') + it.name, function () { if (LIB.open[key]) delete LIB.open[key]; else LIB.open[key] = 1; libPaint(body); }));
     var pub = null;
     if (r.st === 'draft') { pub = tbtn('Put on the menu', 'Put ' + it.name + ' on the menu', function () { delete it.draft; delete it.hidden; markDirty(); libPaint(body); }); acts.appendChild(pub); }
     else if (r.st === 'on') acts.appendChild(tbtn('86', '86 ' + it.name + ' (hide it on the website)', function () { it.hidden = true; markDirty(); libPaint(body); }));
