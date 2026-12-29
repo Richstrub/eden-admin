@@ -1014,11 +1014,217 @@
       document.head.appendChild(s);
     });
   }
-  function libSquare() {
+  /* ---------- the item editor (Item library → Edit), laid out like Rich's sketch:
+     names, section and Square on the left, vendor / counted in / par on the right; then pricing; then About and Description ---------- */
+  function libSquare() {   // Square names tied to inventory items: { refs: {invId: [keys]}, keys: {key: invId} }
     if (LIB.sq) return Promise.resolve(LIB.sq);
-    return sb.from('sales_item_links').select('ref').eq('kind', 'inv').then(function (r) {
-      if (r.error) return null; var s = {}; (r.data || []).forEach(function (l) { if (l.ref) s[l.ref] = 1; }); LIB.sq = s; return s;
+    return sb.from('sales_item_links').select('key,ref').eq('kind', 'inv').then(function (r) {
+      if (r.error) return null; var s = {}; LIB.sqKeys = {};
+      (r.data || []).forEach(function (l) { if (l.ref) { (s[l.ref] = s[l.ref] || []).push(l.key); LIB.sqKeys[l.key] = l.ref; } });
+      LIB.sq = s; return s;
     }, function () { return null; });
+  }
+  function libSales() {   // what Square has sold in the last 400 days: one entry per item, with its variations' keys
+    if (LIB.sales) return LIB.sales;
+    var since = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
+    LIB.sales = sb.from('sales_items').select('category,item,variation').gte('day', since).limit(20000).then(function (r) {
+      if (r.error) return null;
+      var by = {};
+      (r.data || []).forEach(function (x) {
+        var nm = String(x.item || '').trim(); if (!nm) return;
+        var k = (String(x.category || '') + '|' + nm).toLowerCase();
+        var o = by[k] || (by[k] = { name: nm, cat: x.category || '', keys: {} });
+        o.keys[(String(x.category || '') + '|' + nm + '|' + (x.variation || '')).toLowerCase()] = 1;
+      });
+      return Object.keys(by).map(function (k) { var o = by[k]; o.keys = Object.keys(o.keys); return o; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    }, function () { return null; });
+    return LIB.sales;
+  }
+  function invSave(inv, patch, ok, body) {   // change one inventory item everywhere (the inventory page reads the same row)
+    var old = {}; Object.keys(patch).forEach(function (k) { old[k] = inv[k]; inv[k] = patch[k]; });
+    return sb.from('inventory_items').update(patch).eq('id', inv.id).then(function (res) {
+      if (res.error) { Object.keys(old).forEach(function (k) { inv[k] = old[k]; }); status(/menu_refs|column/i.test(res.error.message || '') ? 'That needs supabase/inventory-costing.sql run first.' : isPermission(res.error) ? 'Your role can’t change the inventory.' : 'Couldn’t save that. Try again.', 'err'); return false; }
+      if (ok) status(ok, 'ok'); return true;
+    }, function () { Object.keys(old).forEach(function (k) { inv[k] = old[k]; }); status('Couldn’t save that. Check your connection.', 'err'); return false; });
+  }
+  function libLine(label, ctl, cls) { var w = libEl('label', 'lib-line' + (cls ? ' ' + cls : '')); w.appendChild(libEl('span', 'lib-k', label)); w.appendChild(ctl); return w; }
+  function libInput(val, onchange, opts) {
+    var i = libEl('input', 'lib-in'); i.value = val == null ? '' : String(val); i.disabled = !ed.canWrite || !!(opts && opts.off);
+    if (opts && opts.num) i.inputMode = 'decimal'; if (opts && opts.ph) i.placeholder = opts.ph;
+    if (opts && opts.live) i.addEventListener('input', function () { opts.live(i.value); });
+    i.addEventListener('change', function () { onchange(i.value, i); });
+    return i;
+  }
+  function aboutKey(it, e) { return e ? e.id : 'n-' + fold(it.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60); }
+  function aboutDocFor(it, e) { return store.rows['site/about/' + aboutKey(it, e)] || null; }
+  function aboutFileText(id) {   // the About file's paragraphs, from the website
+    LIB.aboutText = LIB.aboutText || {};
+    if (!LIB.aboutText[id]) LIB.aboutText[id] = fetch('https://edencny.com/assets/wines/' + encodeURIComponent(id) + '.json').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (d) { return d; }, function () { delete LIB.aboutText[id]; return null; });
+    return LIB.aboutText[id];
+  }
+  function libEditor(r, body, upd) {
+    var it = r.it, t = r.t, kind = invKind(t), inv = kind && !INV.missing ? libInv(it, t) : null, wrap = libEl('div', 'lib-ed');
+    // ---- names, section, Square | vendor, counted in, par
+    var top = libEl('div', 'lib-ed-top'), L = libEl('div', 'lib-ed-col'), R = libEl('div', 'lib-ed-col');
+    L.appendChild(libLine('Item name', libInput(it.name, function (v, el) {
+      v = String(v || '').trim(); if (!v || v === it.name) { el.value = it.name; return; }
+      var old = it.name, oldKey = r.ti + ':' + r.gi + ':' + old;
+      if (inv) {   // keep the inventory item tied to the renamed menu item
+        var refs = (Array.isArray(inv.menu_refs) ? inv.menu_refs : []).filter(function (x) { return !(x && x.name === old && (!x.tab || x.tab === t.id)); }).concat([{ tab: t.id, name: v, desc: '' }]);
+        invSave(inv, { menu_refs: refs });
+      }
+      it.name = v; markDirty(); if (LIB.open[oldKey]) { delete LIB.open[oldKey]; LIB.open[r.ti + ':' + r.gi + ':' + v] = 1; }
+      libPaint(body);
+    })));
+    if (!kind) L.appendChild(libEl('p', 'iv-hint lib-note', 'Kitchen dishes and cocktails are costed with recipes, so they have no inventory item.'));
+    else if (INV.missing) L.appendChild(libEl('p', 'iv-hint lib-note', 'The inventory couldn’t be read.'));
+    else if (inv) {
+      L.appendChild(libLine('Inventory name', libInput(inv.name, function (v, el) { v = String(v || '').trim(); if (!v) { el.value = inv.name; return; } invSave(inv, { name: v }, 'Renamed it in the inventory.'); })));
+      var secs = {}; (INV.items || []).forEach(function (x) { if (x.category === inv.category && x.section) secs[x.section] = 1; }); if (inv.section) secs[inv.section] = 1;
+      var ss = libEl('select', 'lib-in'); Object.keys(secs).sort().forEach(function (k) { ss.appendChild(new Option(k, k)); }); ss.value = inv.section || ''; ss.disabled = !ed.canWrite;
+      ss.onchange = function () { invSave(inv, { section: ss.value }, 'Moved to ' + ss.value + ' in the inventory.'); };
+      L.appendChild(libLine('Section', ss));
+      var sq = libEl('select', 'lib-in'); sq.disabled = true; sq.appendChild(new Option('Loading Square items…', ''));
+      L.appendChild(libLine('Square', sq));
+      libSales().then(function (list) {
+        sq.innerHTML = '';
+        var mine = (LIB.sq && LIB.sq[inv.id]) || [];
+        if (!list) { sq.appendChild(new Option(mine.length ? 'Matched (' + mine.length + ')' : 'Couldn’t read Square sales', '')); return; }
+        var cur = list.filter(function (o) { return o.keys.some(function (k) { return mine.indexOf(k) !== -1; }); })[0];
+        sq.appendChild(new Option(cur ? cur.name : 'Not matched: pick its Square item…', cur ? 'cur' : ''));
+        if (cur) sq.appendChild(new Option('Unmatch', '__none'));
+        var words = fold(it.name).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 2; });
+        list.map(function (o) { var n = ' ' + fold(o.name) + ' '; return { o: o, sc: words.filter(function (w) { return n.indexOf(w) !== -1; }).length }; })
+          .sort(function (a, b) { return b.sc - a.sc || a.o.name.localeCompare(b.o.name); })
+          .forEach(function (x, i) { if (x.o !== cur) sq.appendChild(new Option(x.o.name + (x.o.cat ? ' · ' + x.o.cat : ''), 'i' + list.indexOf(x.o))); });
+        sq.disabled = !ed.canWrite;
+        sq.onchange = function () {
+          var v = sq.value; if (!v || v === 'cur') return;
+          var drop = mine.slice(), now = new Date().toISOString();
+          var p1 = drop.length ? sb.from('sales_item_links').delete().in('key', drop) : Promise.resolve({});
+          p1.then(function () {
+            if (v === '__none') return { error: null };
+            var o = list[+v.slice(1)];
+            return sb.from('sales_item_links').upsert(o.keys.map(function (k) { return { key: k, kind: 'inv', ref: inv.id, updated_at: now }; }), { onConflict: 'key' });
+          }).then(function (res) {
+            if (res && res.error) { status('Couldn’t save the Square match. Try again.', 'err'); return; }
+            LIB.sq = null; libSquare().then(function () { status(v === '__none' ? 'Unmatched from Square.' : 'Matched to Square.', 'ok'); libPaint(body); });
+          }, function () { status('Couldn’t save the Square match. Check your connection.', 'err'); });
+        };
+      });
+      var vend = libInput(inv.vendor, function (v) { invSave(inv, { vendor: String(v || '').trim() }, 'Saved the vendor.'); });
+      var vl = libEl('datalist'); vl.id = 'libVend'; var vs = {}; (INV.items || []).forEach(function (x) { if (x.vendor) vs[x.vendor] = 1; }); Object.keys(vs).sort().forEach(function (v) { vl.appendChild(new Option(v, v)); }); vend.setAttribute('list', 'libVend');
+      R.appendChild(libLine('Vendor', vend)); R.appendChild(vl);
+      R.appendChild(libLine('Counted in', libEl('span', 'lib-val', [inv.unit, inv.pack].filter(Boolean).join(' · ') || '—')));
+      R.appendChild(libLine('Par', libInput(inv.par, function (v, el) { var n = String(v).trim() === '' ? null : +v; if (n != null && (isNaN(n) || n < 0)) { el.value = inv.par == null ? '' : inv.par; status('Type the par as a number.', 'err'); return; } invSave(inv, { par: n }, 'Saved the par.'); }, { num: true })));
+    } else {
+      L.appendChild(libInvLink(r, body, kind));
+    }
+    if (isWine(it)) {
+      var ds = libEl('select', 'lib-in'); ['', 'Zero dosage', 'Extra brut', 'Brut', 'Dry', 'Off-dry', 'Semi-dry', 'Sweet'].forEach(function (v) { ds.appendChild(new Option(v || (/sparkling/i.test(r.g.title) ? 'From the name' : 'Not shown'), v)); });
+      ds.value = it.dry || ''; ds.disabled = !ed.canWrite; ds.onchange = function () { if (ds.value) it.dry = ds.value; else delete it.dry; markDirty(); };
+      R.appendChild(libLine('Dryness', ds));
+    }
+    top.appendChild(L); top.appendChild(R); wrap.appendChild(top);
+    // ---- pricing
+    wrap.appendChild(libPricing(r, inv, kind, upd, body));
+    // ---- About and Description
+    var low = libEl('div', 'lib-ed-low');
+    var e = LIB.about ? (function () { var i = aboutFor(it, r.g.title); return i >= 0 && !/^doc-/.test(LIB.about[i].id) ? LIB.about[i] : null; })() : null;
+    var doc = aboutDocFor(it, e);
+    var ab = libEl('textarea', 'lib-in lib-ta'); ab.rows = 6; ab.disabled = !ed.canWrite;
+    var abNote = libEl('p', 'iv-hint');
+    var abW = libEl('label', 'lib-block'); abW.appendChild(libEl('span', 'lib-k', 'About')); abW.appendChild(ab); abW.appendChild(abNote);
+    if (doc && doc.about) { ab.value = doc.about.join('\n\n'); abNote.textContent = 'Edited here. Guests see this in “About this ' + (doc.kind || 'wine') + '”.'; }
+    else if (e) { ab.placeholder = 'Loading the About page…'; aboutFileText(e.id).then(function (d) { ab.placeholder = ''; if (d && d.about && !ab.value) ab.value = d.about.join('\n\n'); abNote.textContent = d ? 'From the website’s About page. Changes you make here replace its text.' : 'Couldn’t load the About page text. Anything you write here replaces it.'; }); }
+    else { ab.placeholder = 'No About page yet. What you write here becomes one: who makes it, where, how it’s made, what it tastes like.'; }
+    ab.addEventListener('change', function () {
+      var paras = ab.value.split(/\n\s*\n/).map(function (x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean), key = aboutKey(it, e), path = 'site/about/' + key;
+      var mw = wN(it.name).split(/\s+/).filter(Boolean), neg = {};   // a new page matches this item's name, and not a longer name that contains it ("Coke", not "Diet Coke")
+      (r.g.items || []).forEach(function (o) { if (o === it || !o.name) return; var ow = wN(o.name).split(/\s+/).filter(Boolean); if (mw.every(function (w) { return ow.indexOf(w) !== -1; })) ow.forEach(function (w) { if (mw.indexOf(w) === -1) neg['-' + w] = 1; }); });
+      var data = { id: e ? e.id : '', match: e ? '' : mw.concat(Object.keys(neg)).join(' '), kind: e ? (e.kind || 'wine') : (kind === 'spirits' ? 'spirit' : kind === 'beer' ? 'beer' : 'wine'), title: it.name, about: paras, updatedAt: Date.now(), by: staffName || '' };
+      var job = paras.length ? upsert([{ path: path, data: data }]) : sb.from('site_docs').delete().eq('path', path).then(check);
+      job.then(function () { if (paras.length) store.rows[path] = data; else delete store.rows[path]; status(paras.length ? 'Saved the About page. It’s live on the website.' : 'Removed the About text written here.', 'ok'); upd(); },
+        function (er) { status(isPermission(er) ? 'Your role can’t change the website.' : 'Couldn’t save the About page. Try again.', 'err'); });
+    });
+    low.appendChild(abW);
+    var de = libEl('textarea', 'lib-in lib-ta'); de.rows = 3; de.value = it.desc || ''; de.disabled = !ed.canWrite; de.placeholder = 'One or two sentences guests see on the menu';
+    de.addEventListener('input', function () { it.desc = de.value; markDirty(); upd(); });
+    var deW = libEl('label', 'lib-block'); deW.appendChild(libEl('span', 'lib-k', 'Description')); deW.appendChild(de); low.appendChild(deW);
+    wrap.appendChild(low);
+    return wrap;
+  }
+  function libInvLink(r, body, kind) {   // no inventory item yet: link one, or add it
+    var it = r.it, t = r.t, box = libEl('div', 'lib-link');
+    box.appendChild(libEl('p', 'lib-miss', 'No inventory item is linked, so it has no cost, section, vendor or Square match yet.'));
+    var words = fold(it.name).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 2 && !/^(the|and|nv|\d{4})$/.test(w); });
+    var cands = invFor(kind).map(function (x) { var n = ' ' + fold(x.name) + ' '; return { x: x, sc: words.filter(function (w) { return n.indexOf(w) !== -1; }).length }; }).sort(function (a, b) { return b.sc - a.sc || a.x.name.localeCompare(b.x.name); });
+    var sel = libEl('select', 'lib-in'); sel.appendChild(new Option('Pick its inventory item…', '')); cands.forEach(function (c) { sel.appendChild(new Option(c.x.name + (c.x.section ? ' (' + c.x.section + ')' : ''), c.x.id)); }); sel.disabled = !ed.canWrite;
+    box.appendChild(libLine('Inventory name', sel));
+    var row = libEl('div', 'lib-acts');
+    row.appendChild(btn('Link', 'Link the inventory item', function () {
+      var x = (INV.items || []).filter(function (y) { return y.id === sel.value; })[0]; if (!x) { status('Pick an inventory item first.', 'err'); return; }
+      invSave(x, { menu_refs: (Array.isArray(x.menu_refs) ? x.menu_refs : []).concat([{ tab: t.id, name: it.name, desc: '' }]) }, 'Linked ' + it.name + ' to ' + x.name + '.').then(function (ok) { if (ok) libPaint(body); });
+    }));
+    row.appendChild(btn('Add it to the inventory', 'Add ' + it.name + ' to the inventory', function () { addToInventory(kind, r.g, it.name).then(function (ok) { if (ok) libPaint(body); }); }));
+    box.appendChild(row);
+    return box;
+  }
+  function libPricing(r, inv, kind, upd, body) {
+    var it = r.it, C = window.EdenCosting, S = (C && C.settings) || { glass_oz: 5, pour_oz: 1.5, draught_oz: 16 };
+    var box = libEl('div', 'lib-ed-price');
+    box.appendChild(libEl('h4', 'lib-invh', 'Pricing'));
+    var g = libEl('div', 'lib-ed-pgrid'), A = libEl('div', 'lib-ed-col'), B = libEl('div', 'lib-ed-col lib-ed-mid'), Cc = libEl('div', 'lib-ed-col');
+    var po = inv ? libPerOz(inv, kind) : [null, kind ? 'Link an inventory item to see costs' : 'Costed with recipes'];
+    var one = inv && C ? C.oneCost(inv) : null;
+    if (inv) A.appendChild(libLine('Cost per ' + (inv.unit || 'unit'), libInput(inv.cost, function (v, el) {
+      var n = String(v).replace(/[$,\s]/g, ''); var c = n === '' ? null : +n;
+      if (n !== '' && (isNaN(c) || c < 0)) { el.value = inv.cost == null ? '' : inv.cost; status('Type the cost as a number, like 14.50.', 'err'); return; }
+      invSave(inv, { cost: c }, 'Saved the cost for ' + inv.name + '.').then(function (ok) { if (ok) libPaint(body); });
+    }, { num: true, ph: '$' })));
+    else A.appendChild(libEl('p', 'iv-hint', kind ? 'No inventory item, so no cost yet.' : 'Kitchen and cocktail costs come from recipes.'));
+    B.appendChild(libEl('b', 'lib-peroz-b', po[0] != null ? '$' + po[0].toFixed(2) + ' per oz' : 'Cost per oz: —'));
+    B.appendChild(libEl('span', 'iv-hint', po[1]));
+    // serving: which menu price the calculator edits
+    var opts = [];
+    if (isWine(it)) { var bo = (inv && C ? C.bottleMl(inv) : 750) / 29.5735; opts = [['Glass', 'glass', S.glass_oz], ['Bottle', 'bottle', bo]]; }
+    else if (kind === 'spirits') opts = [['Pour', 'price', S.pour_oz]];
+    else if (kind === 'beer' && po[0] != null) { var dz = (String(it.desc || '').match(/(\d+)\s*oz/) || [])[1]; opts = [['Pour', 'price', dz ? +dz : S.draught_oz]]; }
+    else opts = [['Each', 'price', null]];
+    var cur = isWine(it) && !it.glass && it.bottle ? 1 : 0;
+    var seg = libEl('div', 'iv-seg lib-seg');
+    var pr = libInput('', function () {}, { num: true, ph: '$' }), oz = libInput('', function () {}, { num: true }), out = libEl('div', 'lib-out');
+    function field() { return opts[cur][1]; }
+    function calc() {
+      out.innerHTML = '';
+      var p = parseFloat(String(pr.value).replace(/[$,]/g, '')), byUnit = opts[cur][2] == null, z = byUnit ? 1 : parseFloat(oz.value);
+      if (!byUnit && oz.dataset.exact && Math.abs(z - +oz.dataset.exact) < 0.051) z = +oz.dataset.exact;
+      var cost = byUnit ? one : (po[0] != null && z > 0 ? po[0] * z : null);
+      var row = function (k, v, cls) { var d = libEl('div', 'lib-o' + (cls ? ' ' + cls : '')); d.appendChild(libEl('span', null, k)); d.appendChild(libEl('b', null, v)); out.appendChild(d); };
+      if (cost == null) { row('COGS', '—'); return; }
+      row(byUnit ? 'Cost of one' : 'Cost of ' + (Math.round(z * 10) / 10) + ' oz', '$' + cost.toFixed(2));
+      if (p > 0) { var pct = cost / p; row('COGS', (Math.round(pct * 1000) / 10) + '%', pct > 0.35 ? 'hi' : 'ok'); }
+      else row('COGS', 'Type a price');
+      var tg = libEl('p', 'lib-tgt', 'For 20% · 25% · 30%: ' + [0.2, 0.25, 0.3].map(function (x) { return '$' + Math.ceil(cost / x); }).join(' · ')); out.appendChild(tg);
+    }
+    function pick(i) {
+      cur = i; [].forEach.call(seg.children, function (b, j) { b.setAttribute('aria-selected', j === i ? 'true' : 'false'); });
+      pr.value = String(it[field()] || '').replace(/[^0-9.]/g, '');
+      var z = opts[i][2]; ozL.hidden = z == null; if (z != null) { oz.value = Math.round(z * 10) / 10; oz.dataset.exact = z; }
+      calc();
+    }
+    if (opts.length > 1) opts.forEach(function (o, i) { var b = libEl('button', null, o[0]); b.type = 'button'; b.onclick = function () { pick(i); }; seg.appendChild(b); });
+    pr.addEventListener('input', function () {   // the menu price itself: changes what guests see
+      var v = String(pr.value).replace(/[^0-9.]/g, ''); it[field()] = v; if (field() === 'bottle') it.price = v; markDirty(); upd(); calc();
+    });
+    oz.addEventListener('input', calc);
+    if (opts.length > 1) Cc.appendChild(seg);
+    Cc.appendChild(libLine('Menu price', pr));
+    var ozL = libLine('Pour (oz)', oz); Cc.appendChild(ozL);
+    Cc.appendChild(out);
+    g.appendChild(A); g.appendChild(B); g.appendChild(Cc); box.appendChild(g);
+    pick(cur);
+    return box;
   }
   function wN(t) { return fold(t).replace(/[^a-z0-9 ]+/g, ' '); }
   function aboutFor(it, sec) {   // same matching as the website: every word of an entry's "match" must appear
@@ -1161,7 +1367,7 @@
     var ab = story && LIB.about ? aboutFor(it, g.title) : -1;
     var blurb = ab >= 0 && LIB.about[ab].blurb;
     c.push(['Description', !!(String(it.desc || '').trim() || blurb), 'Write a short description']);
-    if (story) c.push(['About page', LIB.about ? ab >= 0 : null, LIB.about ? 'No About page on the website yet (ask Claude to write one)' : 'Couldn’t check the website']);
+    if (story) c.push(['About page', LIB.about ? (ab >= 0 || !!aboutDocFor(it, null)) : (aboutDocFor(it, null) ? true : null), LIB.about ? 'No About page on the website yet (ask Claude to write one)' : 'Couldn’t check the website']);
     if (bev) {
       var inv = INV.missing ? undefined : libInv(it, t);
       c.push(['Cost', inv === undefined ? null : !!(inv && inv.cost != null && inv.cost !== ''), inv ? 'Add a cost to its inventory item' : 'Not in the inventory (same name)']);
@@ -1277,23 +1483,9 @@
     }
     upd();
     tb.appendChild(tr);
-    if (open) {   // the edit strip under the item: what guests see on the left, the inventory on the right
+    if (open) {   // the edit strip under the item (laid out like Rich's sketch)
       var fr = libEl('tr', 'lib-fillrow'), fd = document.createElement('td'); fd.colSpan = 8;
-      var fx = libEl('div', 'lib-fill');
-      var live = function (fn) { return function (v) { fn(v); upd(); }; };
-      var da = area('Description', it.desc, live(function (v) { it.desc = v; })); da.classList.add('lib-wide'); fx.appendChild(da);
-      if (isWine(it)) {
-        fx.appendChild(field('Glass price', it.glass, live(function (v) { it.glass = v; })));
-        fx.appendChild(field('Bottle price', it.bottle, live(function (v) { it.bottle = v; it.price = v; })));
-        var dl = libEl('label', 'ed-field'); dl.appendChild(libEl('span', null, 'Dryness'));
-        var ds = libEl('select', 'iv-vsel'); ['', 'Zero dosage', 'Extra brut', 'Brut', 'Dry', 'Off-dry', 'Semi-dry', 'Sweet'].forEach(function (v) { ds.appendChild(new Option(v || (/sparkling/i.test(r.g.title) ? 'From the name' : 'Not shown'), v)); });
-        ds.value = it.dry || ''; ds.disabled = !ed.canWrite; ds.onchange = function () { if (ds.value) it.dry = ds.value; else delete it.dry; markDirty(); };
-        dl.appendChild(ds); fx.appendChild(dl);
-      } else fx.appendChild(field('Price', it.price, live(function (v) { it.price = v; })));
-      var miss = r.checks.filter(function (c) { return c[1] === false && c[0] !== 'Price' && c[0] !== 'Description'; });
-      if (miss.length) { var ml = libEl('ul', 'lib-todo'); miss.forEach(function (c) { ml.appendChild(libEl('li', null, c[0] + ': ' + c[2])); }); fx.appendChild(ml); }
-      var both = libEl('div', 'lib-fillwrap'); both.appendChild(fx); both.appendChild(libInvPanel(r, body));
-      fd.appendChild(both); fr.appendChild(fd); tb.appendChild(fr);
+      fd.appendChild(libEditor(r, body, upd)); fr.appendChild(fd); tb.appendChild(fr);
     }
   }
   function libFresh(x, body) {   // a drink in the inventory that isn't on the menu: add it as a hidden draft
