@@ -1551,11 +1551,13 @@
         { label: 'Operating expenses', color: PLC.opex, values: Ls.map(function (L) { return L.opex; }) }, { label: 'Net operating profit', color: PLC.profit, values: Ls.map(function (L) { return Math.max(0, L.net); }) }],
       sub: 'Each bar is that ' + PL.by + '’s net sales: cost of goods, labor and operating expenses, and the profit left on top. A loss shows as costs above the sales line.',
       tip: function (i) { var L = Ls[i]; return '<b>' + cols[i].name.a + '</b>' + row(PLC.cogs, 'Cost of goods', money0(L.cogs) + ' · ' + pt(pc(L.cogs, L.sales))) + row(PLC.labor, 'Labor', money0(L.labor) + ' · ' + pt(pc(L.labor, L.sales))) + row(PLC.opex, 'Operating expenses', money0(L.opex) + ' · ' + pt(pc(L.opex, L.sales))) + row(L.net < 0 ? PLC.loss : PLC.profit, L.net < 0 ? 'Loss' : 'Profit', money0(L.net) + ' · ' + pt(pc(L.net, L.sales))) + '<span>Net sales ' + money0(L.sales) + '</span>'; } })));
-    // 2. the percentages a restaurant watches
-    wrap.appendChild(plLine({ title: 'Cost percentages', cats: cats, tipTitle: function (i) { return cols[i].name.a; },
-      series: [{ label: 'Prime cost', color: PLC.prime, values: Ls.map(function (L) { return pc(L.prime, L.sales); }) }, { label: 'Labor', color: PLC.labor, values: Ls.map(function (L) { return pc(L.labor, L.sales); }) },
-        { label: 'Cost of goods', color: PLC.cogs, values: Ls.map(function (L) { return pc(L.cogs, L.sales); }) }, { label: 'Net profit', color: PLC.profit, values: Ls.map(function (L) { return pc(L.net, L.sales); }) }],
-      sub: '% of net sales. Prime cost is cost of goods plus labor.' }));
+    // 2. the percentages a restaurant watches: one small card each, so the lines never cross
+    wrap.appendChild(plCards(cols, cats, Ls, [
+      { label: 'Prime cost', how: 'Cost of goods + labor', color: PLC.prime, low: true, v: function (L) { return pc(L.prime, L.sales); } },
+      { label: 'Labor', how: 'Payroll invoice less tips', color: PLC.labor, low: true, v: function (L) { return pc(L.labor, L.sales); } },
+      { label: 'Cost of goods', how: 'Food, beverage and paper bought', color: PLC.cogs, low: true, v: function (L) { return pc(L.cogs, L.sales); } },
+      { label: 'Net profit', how: 'What’s left of sales', color: PLC.profit, low: false, v: function (L) { return pc(L.net, L.sales); } }
+    ]));
     // 3. food cost against food sales, beverage cost against beverage sales
     wrap.appendChild(vbars({ title: 'Food and beverage cost %', cats: cats, fmt: function (v) { return Math.round(v) + '%'; },
       series: [{ label: 'Food cost', color: PLC.food, values: Ls.map(function (L) { return pc(L.cfood, L.food) || 0; }) }, { label: 'Beverage cost', color: PLC.bev, values: Ls.map(function (L) { return pc(L.cbev, L.bev) || 0; }) }],
@@ -1569,6 +1571,34 @@
       rows: ex.map(function (x) { return { label: x.label, parts: [x.v], tip: '<b>' + x.label + '</b><span>' + money0(x.v) + ' · ' + pt(pc(x.v, T.sales)) + ' of net sales</span>' }; }),
       sub: 'Bills, purchases and automatic payments by account (from Invoices), with Square’s card fees.', unit: 'account', xName: 'Account' })));
     return wrap;
+  }
+  // a card per percentage: this period's number, the change from the one before, and a small line over the periods shown
+  function plCards(cols, cats, Ls, defs) {
+    var box = h('figure', { cls: 'fn-chart pl-cards' }, [h('figcaption', null, [h('b', { text: 'Cost percentages' }), h('span', { cls: 'pl-cards-sub', text: '% of net sales · ' + cats[0] + (cats.length > 1 ? ' – ' + cats[cats.length - 1] : '') })])]);
+    var grid = h('div', { cls: 'pl-cgrid' });
+    defs.forEach(function (d) {
+      var vals = Ls.map(d.v), n = vals.length, cur = vals[n - 1], prev = n > 1 ? vals[n - 2] : null;
+      var ch = cur != null && prev != null ? cur - prev : null, good = ch == null || Math.abs(ch) < 0.05 ? null : d.low ? ch < 0 : ch > 0;
+      var W = 240, H = 64, P = 6, ok = vals.filter(function (v) { return v != null; });
+      var hi = Math.max.apply(null, ok.concat([0])), lo = Math.min.apply(null, ok.concat([hi]));
+      if (hi - lo < 4) { var mid = (hi + lo) / 2; hi = mid + 2; lo = mid - 2; }
+      var x = function (i) { return n > 1 ? P + (W - 2 * P) * i / (n - 1) : W / 2; }, y = function (v) { return P + (H - 2 * P) * (1 - (v - lo) / (hi - lo)); };
+      var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'pl-spark', 'aria-hidden': 'true' }), dd = '';
+      vals.forEach(function (v, i) { if (v != null) dd += (dd ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1); });
+      svg.appendChild(svgEl('path', { d: dd, fill: 'none', stroke: d.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+      vals.forEach(function (v, i) { if (v == null) return; var c = svgEl('circle', { cx: x(i), cy: y(v), r: i === n - 1 ? 4 : 2.5, fill: i === n - 1 ? d.color : '#fffdf9', stroke: d.color, 'stroke-width': 1.5 }); var t = svgEl('title', {}); t.textContent = cols[i].name.a + ': ' + v.toFixed(1) + '%'; c.appendChild(t); svg.appendChild(c); });
+      grid.appendChild(h('div', { cls: 'pl-pc' }, [
+        h('div', { cls: 'pl-pch' }, [h('i', { style: 'background:' + d.color }), h('b', { text: d.label })]),
+        h('div', { cls: 'pl-pcv' }, [h('strong', { text: cur == null ? '–' : cur.toFixed(1) + '%' }),
+          ch == null ? null : h('span', { cls: 'pl-chg' + (good === true ? ' good' : good === false ? ' bad' : ''), text: (Math.abs(ch) < 0.05 ? 'same as ' : (ch > 0 ? '▲ ' : '▼ ') + Math.abs(ch).toFixed(1) + ' pts vs ') + cols[n - 2].name.a })]),
+        h('small', { text: d.how + ' · ' + cols[n - 1].name.a }),
+        n > 1 ? svg : null,
+        n > 1 ? h('div', { cls: 'pl-pcx' }, [h('span', { text: cats[0] + (vals[0] != null ? ' · ' + vals[0].toFixed(0) + '%' : '') }), h('span', { text: cats[n - 1] })]) : null
+      ]));
+    });
+    box.appendChild(grid);
+    box.appendChild(h('p', { cls: 'fn-sk-sub pl-cnote', text: 'Green means it moved the right way since the period before (costs down, profit up); red means the wrong way. Hover a dot for that period.' }));
+    return box;
   }
   // a few lines on one % axis
   function plLine(o) {

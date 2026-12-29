@@ -4236,3 +4236,14 @@ th.num .mc-sort{text-align:right}
 .pl-charts .fn-chart{margin:0;border-radius:12px}.pl-charts .pl-wide{grid-column:1/-1}
 @media (max-width:900px){.pl-charts{grid-template-columns:minmax(0,1fr)}}
 @media print{.pl-charts{display:none}}
+.pl-cards figcaption{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.pl-cards-sub{font-size:.8rem;color:#7a7d81}
+.pl-cgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0 4px}
+@media (max-width:1000px){.pl-cgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pl-pc{display:grid;gap:4px;padding:12px 14px;border:1px solid #ece5d9;border-radius:10px;background:#fff}
+.pl-pch{display:flex;align-items:center;gap:7px;font-size:.88rem}.pl-pch i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.pl-pcv{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.pl-pcv strong{font-size:1.6rem;font-weight:600;font-variant-numeric:tabular-nums}
+.pl-chg{font-size:.78rem;color:#7a7d81}.pl-chg.good{color:#3f7d4f}.pl-chg.bad{color:#b3473d}
+.pl-pc small{font-size:.75rem;color:#7a7d81}
+.pl-spark{width:100%;height:64px;display:block;margin-top:4px;overflow:visible}
+.pl-pcx{display:flex;justify-content:space-between;font-size:.7rem;color:#9a9da1}
+.pl-cnote{margin-top:6px}
