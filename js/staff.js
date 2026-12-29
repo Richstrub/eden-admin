@@ -1178,6 +1178,16 @@
     var a = document.createElement('a'); a.className = 'ed-btn small lib-invlink'; a.href = '#recipes'; a.textContent = 'Open Recipes'; box.appendChild(a);
     return box;
   }
+  /* archiving a menu item files its inventory item under "Archived · <its section>" (so it still counts as wine,
+     spirits or beer, and sits after the regular sections); restoring puts it back in its section */
+  var ARCH = 'Archived · ';
+  function libArchiveInv(r, on) {
+    var kind = libKind(r.t, r.g); if (!kind || INV.missing) return;
+    var inv = libInv(r.it, r.t); if (!inv) return;
+    var sec = String(inv.section || '');
+    if (on && sec.indexOf(ARCH) !== 0) invSave(inv, { section: ARCH + (sec || 'Other') }, 'Archived. ' + inv.name + ' moved to “' + ARCH + (sec || 'Other') + '” in the inventory.');
+    if (!on && sec.indexOf(ARCH) === 0) invSave(inv, { section: sec.slice(ARCH.length) || 'Other' }, 'Restored. ' + inv.name + ' is back in “' + (sec.slice(ARCH.length) || 'Other') + '” in the inventory.');
+  }
   function libInvLink(r, body, kind) {   // no inventory item yet: link one, or add it
     var it = r.it, t = r.t, box = libEl('div', 'lib-link');
     box.appendChild(libEl('p', 'lib-miss', 'No inventory item is linked, so it has no cost, section, vendor or Square match yet.'));
@@ -1464,7 +1474,7 @@
     rows.forEach(function (r) { counts.all++; if (r.st === 'archived') counts.archived++; else if (r.st === 'draft') counts.draft++; else if (r.st === '86') counts['86']++; if (r.st === 'on' || r.st === 'draft') { if (libReady(r.checks)) counts.ready++; else counts.need++; } });
     // the inventory's drinks that aren't on the menu: the place new items come from
     var onAll = {}; d.tabs.forEach(function (t) { var s = onMenuSet(t); Object.keys(s).forEach(function (k) { onAll[k] = 1; }); });
-    var fresh = INV.missing ? [] : (INV.items || []).filter(function (x) { return x.name && x.active !== false && !x.archived && !onAll[fold(x.name).trim()] && ['wine', 'spirits', 'beer', 'coffee'].some(function (k) { return KIND_RE[k].test(fold(x.section)); }); });
+    var fresh = INV.missing ? [] : (INV.items || []).filter(function (x) { return x.name && x.active !== false && !x.archived && String(x.section || '').indexOf(ARCH) !== 0 && !onAll[fold(x.name).trim()] && ['wine', 'spirits', 'beer', 'coffee'].some(function (k) { return KIND_RE[k].test(fold(x.section)); }); });
     counts.add = fresh.length;
     // the bar, like the inventory's: search, then the filters as drop-downs
     var find = libEl('input', 'iv-find'); find.type = 'search'; find.placeholder = 'Find an item…'; find.value = LIB.q; find.setAttribute('aria-label', 'Find an item');
@@ -1542,8 +1552,8 @@
     if (r.st === 'draft') { pub = tbtn('Put on the menu', 'Put ' + it.name + ' on the menu', function () { delete it.draft; delete it.hidden; markDirty(); libPaint(body); }); acts.appendChild(pub); }
     else if (r.st === 'on') acts.appendChild(tbtn('86', '86 ' + it.name + ' (hide it on the website)', function () { it.hidden = true; markDirty(); libPaint(body); }));
     else if (r.st === '86') acts.appendChild(tbtn('Back on', 'Put ' + it.name + ' back on the menu', function () { delete it.hidden; markDirty(); libPaint(body); }));
-    if (r.st === 'archived') acts.appendChild(tbtn('Restore', 'Restore ' + it.name + ' as a draft', function () { delete it.archived; it.hidden = true; it.draft = true; markDirty(); libPaint(body); }));
-    else acts.appendChild(tbtn('Archive', 'Archive ' + it.name + ' (gone for good, kept for history)', function () { it.archived = true; it.hidden = true; delete it.draft; markDirty(); libPaint(body); }));
+    if (r.st === 'archived') acts.appendChild(tbtn('Restore', 'Restore ' + it.name + ' as a draft', function () { delete it.archived; it.hidden = true; it.draft = true; markDirty(); libArchiveInv(r, false); libPaint(body); }));
+    else acts.appendChild(tbtn('Archive', 'Archive ' + it.name + ' (gone for good, kept for history)', function () { it.archived = true; it.hidden = true; delete it.draft; markDirty(); libArchiveInv(r, true); libPaint(body); }));
     ac.appendChild(acts); tr.appendChild(ac);
     // fill the marks now, and again whenever a field below changes, so a ✕ turns to ✓ as you type
     function upd() {
