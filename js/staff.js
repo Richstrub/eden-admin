@@ -1063,7 +1063,7 @@
     return LIB.aboutText[id];
   }
   function libEditor(r, body, upd) {
-    var it = r.it, t = r.t, kind = invKind(t), inv = kind && !INV.missing ? libInv(it, t) : null, wrap = libEl('div', 'lib-ed');
+    var it = r.it, t = r.t, kind = libKind(t, r.g), inv = kind && !INV.missing ? libInv(it, t) : null, wrap = libEl('div', 'lib-ed');
     var invLink = null;
     var todo = r.checks.filter(function (c) { return c[1] === false; });
     if (todo.length) { var tl = libEl('ul', 'lib-todo lib-todo-top'); todo.forEach(function (c) { tl.appendChild(libEl('li', null, c[0] + ': ' + c[2])); }); wrap.appendChild(tl); }
@@ -1156,7 +1156,10 @@
     low.appendChild(abW);
     var de = libEl('textarea', 'lib-in lib-ta'); de.rows = 3; de.value = it.desc || ''; de.disabled = !ed.canWrite; de.placeholder = 'One or two sentences guests see on the menu';
     de.addEventListener('input', function () { it.desc = de.value; markDirty(); upd(); });
-    var deW = libEl('label', 'lib-block'); deW.appendChild(libEl('span', 'lib-k', 'Description')); deW.appendChild(de); low.appendChild(deW);
+    var deW = libEl('label', 'lib-block'); deW.appendChild(libEl('span', 'lib-k', 'Description')); deW.appendChild(de);
+    var bl = !String(it.desc || '').trim() && e && e.blurb ? e.blurb : '';
+    if (bl) { de.value = bl; deW.appendChild(libEl('p', 'iv-hint', 'The website shows this description from the About file. Edit it here to save your own version on the menu.')); }
+    low.appendChild(deW);
     wrap.appendChild(low);
     return wrap;
   }
@@ -1321,7 +1324,7 @@
     return box;
   }
   function libInvPanel(r, body) {   // the inventory side of the item, shown under Fill in
-    var it = r.it, t = r.t, kind = invKind(t), box = libEl('div', 'lib-inv');
+    var it = r.it, t = r.t, kind = libKind(t, r.g), box = libEl('div', 'lib-inv');
     box.appendChild(libEl('h4', 'lib-invh', 'Inventory'));
     if (!kind) { box.appendChild(libEl('p', 'iv-hint', 'Kitchen dishes and cocktails are costed with recipes, not one inventory item.')); return box; }
     if (INV.missing) { box.appendChild(libEl('p', 'iv-hint', 'The inventory couldn’t be read.')); return box; }
@@ -1381,11 +1384,16 @@
   }
   function libStatus(it) { return it.archived ? 'archived' : it.draft && it.hidden ? 'draft' : it.hidden ? '86' : 'on'; }
   var LIB_ST = { on: 'On the menu', '86': '86’d', draft: 'Draft', archived: 'Archived' };
+  function libKind(t, g) {
+    var k = invKind(t); if (k) return k;
+    if (t && !isKitchen(t) && g && /aperiti|vermouth|amar|digestiv|liqueur|bitter/i.test(g.title || '')) return 'spirits';
+    return null;
+  }
   function libChecks(it, t, g) {   // [label, ok (true/false/null = can't tell), hint]
-    var kind = invKind(t), wine = isWine(it), bev = !!kind, story = kind === 'wine' || kind === 'spirits';
+    var kind = libKind(t, g), wine = isWine(it), bev = !!kind, story = kind === 'wine' || kind === 'spirits';
     var c = [];
     c.push(['Price', wine ? !!(it.bottle || it.glass || it.price) : !!it.price, 'Add a price']);
-    var ab = story && LIB.about ? aboutFor(it, g.title) : -1;
+    var ab = LIB.about ? aboutFor(it, g.title) : -1;   // a description can come from the About file's blurb for any item
     var blurb = ab >= 0 && LIB.about[ab].blurb;
     c.push(['Description', !!(String(it.desc || '').trim() || blurb), 'Write a short description']);
     if (story) c.push(['About page', LIB.about ? (ab >= 0 || !!aboutDocFor(it, null)) : (aboutDocFor(it, null) ? true : null), LIB.about ? 'No About page on the website yet (ask Claude to write one)' : 'Couldn’t check the website']);
