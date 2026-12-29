@@ -173,3 +173,7 @@ td.lib-no{color:#c0492b}
 .lib-row:hover .lib-acts .lib-tbtn:not(:first-child),.lib-row:focus-within .lib-acts .lib-tbtn:not(:first-child),.lib-row.is-open .lib-acts .lib-tbtn:not(:first-child){opacity:1}
 @media (hover:none){.lib-row .lib-acts .lib-tbtn:not(:first-child){opacity:1}}
 .lib-todo{grid-column:1/-1;margin:0;padding:8px 0 0 18px;font-size:.82rem;color:#9a3a22;line-height:1.5}
+/* actions: Edit always first and left-aligned in a fixed column, so every Edit lines up */
+.iv-table.lib-table td.lib-actc,.iv-table.lib-table th.lib-actc{text-align:left;width:190px;min-width:190px}
+.lib-actc .lib-acts{display:flex;justify-content:flex-start}
+.lib-acts .lib-tbtn:first-child{width:52px;text-align:left}
