@@ -23,8 +23,9 @@
   ].map(function (a, i) { return { id: a[0], name: a[1], grp: a[2], sort: a[2] === 'expense' ? (a[0] === 'other' ? 99 : 10 + i) : i + 1, active: true }; });
   var GRP = { food: 'Cost of goods: food', bev: 'Cost of goods: beverage', paper: 'Cost of goods: paper', expense: 'Expenses' };
   var CAT_ACCT = { food: 'food', bev: 'bev', paper: 'paper' };   // an inventory item's category → its cost of goods account
-  // without the table (supabase/invoices-page.sql not run yet): rent stays the fixed $6,000 on the 1st it was
-  var RENT = [{ id: 'rent-fixed', vendor: 'Rent', amount: 6000, account: 'rent', freq: 'monthly', day: 1, start_date: '2019-01-01', end_date: null, method: 'Bank account', amounts: {}, active: true, builtin: true }];
+  // without the table (supabase/invoices-page.sql not run yet): rent on the 1st, $6,000 through November 2026, then $4,000
+  var RENT = [{ id: 'rent-fixed', vendor: 'Rent', amount: 6000, account: 'rent', freq: 'monthly', day: 1, start_date: '2019-01-01', end_date: '2026-11-30', method: 'Bank account (ACH)', amounts: {}, active: true, builtin: true },
+    { id: 'rent-fixed2', vendor: 'Rent', amount: 4000, account: 'rent', freq: 'monthly', day: 1, start_date: '2026-12-01', end_date: null, method: 'Bank account (ACH)', amounts: {}, active: true, builtin: true }];
 
   var C = { list: DEFAULTS.slice(), byId: {}, on: false, bills: [], autopay: RENT.slice(), billsOn: false, autoOn: false };
   index();

@@ -4196,7 +4196,7 @@ th.num .mc-sort{text-align:right}
 .iv-aplist{display:grid;gap:6px}
 .iv-ap{display:grid;gap:2px;text-align:left;padding:10px 12px;border:1px solid #e6dfd3;border-radius:10px;background:#fff;font:inherit;cursor:pointer}.iv-ap:hover{border-color:#b0703f}
 .iv-ap span{font-size:.82rem;color:#6f7276}.iv-ap.off{opacity:.55}
-.iv-chart{display:grid;gap:6px}.iv-chart h3{margin:8px 0 0;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:#b0703f}
+.iv-coa{display:grid;gap:6px}.iv-coa h3{margin:8px 0 0;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:#b0703f}
 .iv-acrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.iv-acrow input[type=text]{flex:1;min-width:200px;font:inherit;padding:6px 9px;border:1px solid rgba(42,46,51,.2);border-radius:8px}
 .iv-acrow small{color:#7a7d81;font-size:.75rem}.iv-acrow.off input[type=text]{opacity:.55}
 .iv-choices{display:grid;gap:10px}
@@ -4204,3 +4204,31 @@ th.num .mc-sort{text-align:right}
 .iv-choice.on{border-color:#b0703f;background:#fbf6ef}.iv-choice span{font-size:.85rem;color:#6f7276}
 .iv-readsum{font-weight:600}
 .iv-read ul{font-size:.8rem;color:#6f7276;max-height:180px;overflow:auto}
+/* Invoices → Reconcile bank account, Chart of accounts */
+.br-top{display:flex;align-items:center;gap:12px;margin:4px 0 12px;flex-wrap:wrap}.br-top .an-h2{margin:0}
+.br-h3{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:#b0703f;margin:18px 0 8px}
+.br-past{display:grid;gap:6px}
+.br-pastrow{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;text-align:left;padding:10px 14px;border:1px solid #e6dfd3;border-radius:10px;background:#fff;font:inherit;cursor:pointer}
+.br-pastrow:hover{border-color:#b0703f}.br-pastrow span{font-size:.85rem;color:#6f7276}
+.br-tag{font-size:11px;padding:2px 8px;border-radius:99px;background:#f6ecdf;color:#8a5a2b}.br-tag.ok{background:#e3efe9;color:#2f6b55}
+.br-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}.br-head>div{display:grid}.br-head span{font-size:.8rem;color:#7a7d81}
+.br-tie{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:.88rem;font-variant-numeric:tabular-nums}
+.br-tie.ok{background:#eef5f0}.br-tie.ok b{color:#2f6b55}.br-tie.bad{background:#fbeeec}.br-tie.bad b{color:#b3473d}.br-tie b{flex-basis:100%;font-weight:600}
+.br-outs{margin:10px 0;font-size:.88rem}.br-outs ul{list-style:none;padding:0;margin:6px 0;display:grid;gap:3px;max-width:560px}.br-outs li{display:flex;justify-content:space-between}
+.br-rep{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0;padding:10px 14px;border:1px dashed #cdbfa9;border-radius:12px;background:#fbf8f3}
+.br-rep>b{margin-right:4px}.br-rep>.an-sub{flex-basis:100%;margin:0 0 2px}
+.br-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 8px}
+.br-tbl td{vertical-align:middle}.br-tbl td.br-in{color:#2f6b55}
+.br-tbl tr.br-done td{color:#7a7d81}
+.br-act{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.br-act select{font:inherit;font-size:12.5px;padding:5px 7px;border:1px solid rgba(42,46,51,.2);border-radius:7px;background:#fff;max-width:240px}
+.br-always{font-size:12px;color:#6f7276;display:flex;align-items:center;gap:4px}
+.br-m{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.br-ok{font-size:12.5px;color:#2f6b55}.br-ok.skip{color:#6f7276}
+.br-undo{font:inherit;font-size:12px;border:0;background:none;color:#b0703f;cursor:pointer;text-decoration:underline}
+.br-gap{color:#b3473d;font-size:11px}
+.iv-chartcard{max-width:820px}.iv-acamt{font-size:.78rem;color:#7a7d81;min-width:190px}
+.iv-chartcard{display:block;height:auto;max-height:none;overflow:visible}
+.iv-coa .iv-acrow{display:grid;grid-template-columns:minmax(220px,1fr) 210px 90px 200px;gap:12px;align-items:center;flex-wrap:nowrap;padding:4px 0;border-bottom:1px solid #f0ebe3}
+.iv-coa .iv-acrow input[type=text]{min-width:0;width:100%;box-sizing:border-box}
+.iv-coa .iv-acnew{grid-template-columns:minmax(220px,1fr) auto;border-bottom:0;padding-top:10px}
+@media (max-width:700px){.iv-coa .iv-acrow{grid-template-columns:1fr auto}.iv-chart .iv-acamt,.iv-chart .iv-acrow small{grid-column:1/-1}}

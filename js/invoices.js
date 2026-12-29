@@ -117,13 +117,17 @@
   /* ---------- the page ---------- */
   function paint() {
     var el = V.el; if (!el) return; el.innerHTML = '';
+    V.mode = (/^#financials\/invoices\/(reconcile|accounts)/.exec(location.hash) || [])[1] || '';
+    if (V.mode === 'reconcile' && window.EdenBankRec) { if (V.loading && !V.loaded) { el.appendChild(h('p', { cls: 'an-sub', text: 'Loading…' })); return; } window.EdenBankRec.paint(el, API); return; }
+    if (V.mode === 'accounts') { if (V.loading && !V.loaded) { el.appendChild(h('p', { cls: 'an-sub', text: 'Loading…' })); return; } chartPage(el); return; }
     var tools = h('div', { cls: 'iv-tools' }, [
       h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Scan invoice', on: { click: scan } }),
       h('button', { type: 'button', cls: 'ed-btn small', text: '+ Bill', title: 'A bill that isn’t for the inventory: utilities, repairs, linen…', on: { click: function () { editBill(null, 'bill'); } } }),
       h('button', { type: 'button', cls: 'ed-btn small', text: '+ Purchase (no invoice)', title: 'Amazon, a store run, anything paid without an invoice', on: { click: function () { editBill(null, 'purchase'); } } }),
       h('span', { cls: 'iv-sp' }),
+      h('a', { cls: 'ed-btn small', href: '#financials/invoices/reconcile', text: 'Reconcile bank account' }),
       h('button', { type: 'button', cls: 'ed-btn small', text: 'Automatic payments', on: { click: autopayList } }),
-      h('button', { type: 'button', cls: 'ed-btn small', text: 'Chart of accounts', on: { click: chart } })
+      h('a', { cls: 'ed-btn small', href: '#financials/invoices/accounts', text: 'Chart of accounts' })
     ]);
     el.appendChild(h('p', { cls: 'an-sub', text: 'Every invoice, bill and purchase, to check off when it’s paid. Each goes to an account: cost of goods (food, beverage, paper) or an expense. Overview and Profit and loss add them up from here.' }));
     el.appendChild(tools);
@@ -277,14 +281,15 @@
   /* ---------- a bill or a purchase ---------- */
   function editBill(b, kind, pre) {
     var Ac = A(); b = b || null; pre = pre || {};
-    var x = b || { kind: kind, vendor: pre.vendor || (kind === 'purchase' ? 'Amazon' : ''), invoice_no: pre.invoice_no || '', bill_date: pre.date || today(), due_date: null, total: pre.total == null ? '' : pre.total, account: '', splits: [], paid_at: kind === 'purchase' ? today() : null, paid_method: kind === 'purchase' ? 'Amazon account' : '', paid_ref: '', note: '', lines: pre.lines || [], source: pre.source || 'typed' };
+    var x = b || { kind: kind, vendor: pre.vendor != null ? pre.vendor : (kind === 'purchase' ? 'Amazon' : ''), invoice_no: pre.invoice_no || '', bill_date: pre.date || today(), due_date: null, total: pre.total == null ? '' : pre.total, account: pre.account || '', splits: [],
+      paid_at: pre.paid_at !== undefined ? pre.paid_at : kind === 'purchase' ? today() : null, paid_method: pre.method != null ? pre.method : kind === 'purchase' ? 'Amazon account' : '', paid_ref: pre.ref || '', note: pre.note || '', lines: pre.lines || [], source: pre.source || 'typed' };
     var vendor = h('input', { type: 'text', value: x.vendor, placeholder: kind === 'purchase' ? 'Amazon, Target, the hardware store…' : 'Who is the bill from?' });
     if (window.EdenVendSuggest) vendor = window.EdenVendSuggest(vendor);
     var kSel = h('select', null, [h('option', { value: 'bill', text: 'Bill (has an invoice)' }), h('option', { value: 'purchase', text: 'Purchase (no invoice)' })]); kSel.value = x.kind === 'purchase' ? 'purchase' : 'bill';
     var no = h('input', { type: 'text', value: x.invoice_no || '', placeholder: kind === 'purchase' ? 'Order # (optional)' : 'Optional' });
     var date = h('input', { type: 'date', value: x.bill_date || today() }), due = h('input', { type: 'date', value: x.due_date || '' });
     var total = h('input', { type: 'text', inputmode: 'decimal', value: x.total === '' ? '' : r2(x.total).toFixed(2), placeholder: '0.00' });
-    var acc = acctSelect(x.account || (kind === 'purchase' ? 'smallwares' : ''), '— Pick an account —');
+    var acc = acctSelect(x.account || (kind === 'purchase' && !pre.from ? 'smallwares' : ''), '— Pick an account —');
     var splits = (Array.isArray(x.splits) ? x.splits : []).map(function (s) { return { account: s.account, amount: s.amount }; });
     var spBox = h('div', { cls: 'iv-splits' }), spOn = h('input', { type: 'checkbox', checked: splits.length > 0 });
     var note = h('textarea', { rows: '2', placeholder: 'What it was for (optional)' }); note.value = x.note || '';
@@ -326,7 +331,8 @@
         if (r.error) { msg.className = 'sc-msg err'; msg.textContent = errText(r.error); return; }
         var bills = A().C.bills;
         if (b) Object.assign(b, r.data || row); else bills.unshift(r.data || row);
-        m.close(); status((b ? 'Saved ' : 'Added ') + row.vendor + ' ' + money(row.total) + '.', 'ok'); paint();
+        m.close(); status((b ? 'Saved ' : 'Added ') + row.vendor + ' ' + money(row.total) + '.', 'ok');
+        if (pre.onSaved) pre.onSaved(r.data || row, !!b); else paint();
       }, function (e) { save.disabled = false; msg.className = 'sc-msg err'; msg.textContent = errText(e); });
     } } });
     var del = b ? h('button', { type: 'button', cls: 'ed-btn small iv-del', text: 'Delete', on: { click: function () {
@@ -359,7 +365,7 @@
     var Ac = A(), box = h('div', { cls: 'iv-aplist' });
     function draw() {
       box.innerHTML = '';
-      if (!Ac.C.autoOn) box.appendChild(h('p', { cls: 'pr-err', text: SETUP + ' (Until then Rent counts as a fixed $6,000 on the 1st.)' }));
+      if (!Ac.C.autoOn) box.appendChild(h('p', { cls: 'pr-err', text: SETUP + ' (Until then Rent counts on the 1st: $6,000 through November 2026, $4,000 from December.)' }));
       var list = Ac.C.autopay.slice().sort(function (a, b) { return (b.active !== false) - (a.active !== false) || String(a.vendor).localeCompare(b.vendor); });
       if (!list.length) box.appendChild(h('p', { cls: 'an-sub', text: 'None yet.' }));
       list.forEach(function (ap) {
@@ -436,8 +442,9 @@
   }
 
   /* ---------- chart of accounts ---------- */
-  function chart() {
-    var Ac = A(), list = Ac.C.list.map(function (a) { return Object.assign({}, a); }), box = h('div', { cls: 'iv-chart' });
+  function chartPage(el) {
+    V.acctUsed = (function () { var since = addDays(today(), -365), u = {}; entries().forEach(function (x) { if (x.date < since || (x.kind === 'auto' && x.date > today())) return; Object.keys(x.by).forEach(function (k) { u[k] = (u[k] || 0) + x.by[k]; }); }); return u; })();
+    var Ac = A(), list = Ac.C.list.map(function (a) { return Object.assign({}, a); }), box = h('div', { cls: 'iv-coa' });
     var COGS = { food: 1, bev: 1, paper: 1 };
     function draw() {
       box.innerHTML = '';
@@ -449,7 +456,7 @@
         rows.forEach(function (a) {
           var name = h('input', { type: 'text', value: a.name, 'aria-label': 'Account name' }); name.addEventListener('input', function () { a.name = name.value; });
           var act = h('input', { type: 'checkbox', checked: a.active !== false, disabled: COGS[a.id] || a.id === 'other' ? true : null }); act.addEventListener('change', function () { a.active = act.checked; });
-          box.appendChild(h('div', { cls: 'iv-acrow' + (a.active === false ? ' off' : '') }, [name, h('label', { cls: 'iv-chk' }, [act, ' In use']), COGS[a.id] ? h('small', { text: { food: 'Food lines from the inventory', bev: 'Beverage lines from the inventory', paper: 'Dry goods lines from the inventory' }[a.id] }) : null]));
+          box.appendChild(h('div', { cls: 'iv-acrow' + (a.active === false ? ' off' : '') }, [name, h('span', { cls: 'iv-acamt', text: (V.acctUsed || {})[a.id] ? money(V.acctUsed[a.id]) + ' in the last 12 months' : 'nothing in the last 12 months' }), h('label', { cls: 'iv-chk' }, [act, ' In use']), COGS[a.id] ? h('small', { text: { food: 'Food lines from the inventory', bev: 'Beverage lines from the inventory', paper: 'Dry goods lines from the inventory' }[a.id] }) : null]));
         });
       });
       var nn = h('input', { type: 'text', placeholder: 'New expense account' });
@@ -465,13 +472,13 @@
       var rows = list.map(function (a) { return { id: a.id, name: String(a.name || '').trim() || a.id, grp: a.grp, sort: a.sort || 50, active: a.active !== false }; });
       sb().from('fin_accounts').upsert(rows, { onConflict: 'id' }).then(function (r) {
         if (r.error) { msg.className = 'sc-msg err'; msg.textContent = errText(r.error); return; }
-        Ac.C.list = rows; Ac.index(); m.close(); status('Saved the chart of accounts.', 'ok'); paint();
+        Ac.C.list = rows; Ac.index(); status('Saved the chart of accounts.', 'ok'); paint();
       });
     } } });
-    var m = modal('Chart of accounts', [
-      h('p', { cls: 'an-sub', text: 'Cost of goods comes from the inventory: lines tied to a food, beverage or dry goods item go there by themselves. Expenses show on Profit and loss, one line each. An account you stop using stays on past bills.' }),
-      Ac.C.on ? null : h('p', { cls: 'pr-err', text: SETUP }), box, msg
-    ], [h('span', { cls: 'sc-sp' }), h('button', { type: 'button', cls: 'ed-btn small', text: 'Cancel', on: { click: function () { m.close(); } } }), save]);
+    el.appendChild(h('div', { cls: 'br-top' }, [h('button', { type: 'button', cls: 'ed-btn small', text: '← Invoices', on: { click: function () { location.hash = '#financials/invoices'; } } }), h('h2', { cls: 'an-h2', text: 'Chart of accounts' }), h('span', { cls: 'iv-sp' }), save]));
+    el.appendChild(h('p', { cls: 'an-sub', text: 'Cost of goods comes from the inventory: lines tied to a food, beverage or dry goods item go there by themselves. Expenses show on Profit and loss, one line each. An account you stop using stays on past bills.' }));
+    if (!Ac.C.on) el.appendChild(h('p', { cls: 'pr-err', text: SETUP }));
+    el.appendChild(h('div', { cls: 'pl-card iv-chartcard' }, box)); el.appendChild(msg);
   }
 
   /* ---------- scan ---------- */
@@ -504,6 +511,8 @@
     ], [h('span', { cls: 'sc-sp' }), h('button', { type: 'button', cls: 'ed-btn small', text: 'Cancel', on: { click: function () { m.close(); setTimeout(next, 300); } } })]);
   }
 
+  var API = { h: h, modal: modal, field: field, acctSelect: acctSelect, methodSelect: methodSelect, money: money, dl: dl, r2: r2, today: today, addDays: addDays, sb: sb, status: status, errText: errText, SETUP: SETUP,
+    entries: entries, editBill: editBill, editInv: function (x) { editInv(x); }, reload: function () { return load(); }, back: function () { location.hash = '#financials/invoices'; }, repaint: function () { paint(); }, V: V };
   window.EdenInvoices = {
     show: function (el, ctx) { V.el = el; V.ctx = ctx; if (!window.EdenAcct) { el.textContent = 'Reload the page.'; return; } if (!V.loaded) load(); else { paint(); load(); } },
     _test: { V: V, entries: entries }

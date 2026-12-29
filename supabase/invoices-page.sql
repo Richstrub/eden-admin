@@ -5,6 +5,8 @@
 -- fin_bills           bills that aren't for the inventory (utilities, repairs…) and purchases with no invoice (Amazon…)
 -- fin_autopay         automatic payments from the bank account (rent, loan, insurance…), monthly, weekly or yearly
 -- fin_accounts        the chart of accounts: cost of goods (food, beverage, paper) and expenses
+-- fin_bank_recs       monthly bank reconciliations (the statement as read, and what each line matched)
+-- fin_bank_rules      bank descriptions that are always the same thing (transfers, an account)
 -- All of it is the Owner's, like the rest of Financials (inventory invoices stay with the inventory's people too).
 
 alter table public.inventory_invoices add column if not exists account     text not null default '';
@@ -69,10 +71,47 @@ insert into public.fin_accounts (id, name, grp, sort) values
   ('other', 'Other', 'expense', 99)
 on conflict (id) do nothing;
 
--- rent was a fixed $6,000 on the 1st in Financials: it's an automatic payment now
-insert into public.fin_autopay (vendor, amount, account, freq, day, start_date, method, note)
-select 'Rent', 6000, 'rent', 'monthly', 1, date '2019-01-01', 'Bank account', ''
+-- rent was a fixed $6,000 on the 1st in Financials: it's an automatic payment now. $6,000 through November 2026,
+-- then $4,000 from December 1, 2026.
+insert into public.fin_autopay (vendor, amount, account, freq, day, start_date, end_date, method, note)
+select 'Rent', 6000, 'rent', 'monthly', 1, date '2019-01-01', date '2026-11-30', 'Bank account (ACH)', 'Bill pay'
 where not exists (select 1 from public.fin_autopay where account = 'rent');
+update public.fin_autopay set end_date = date '2026-11-30'
+where account = 'rent' and amount = 6000 and end_date is null;
+insert into public.fin_autopay (vendor, amount, account, freq, day, start_date, method, note)
+select 'Rent', 4000, 'rent', 'monthly', 1, date '2026-12-01', 'Bank account (ACH)', 'Bill pay'
+where not exists (select 1 from public.fin_autopay where account = 'rent' and amount = 4000);
+
+-- Invoices → Reconcile bank account: each month's statement as read, and what each of its lines was matched to
+create table if not exists public.fin_bank_recs (
+  id           uuid primary key default gen_random_uuid(),
+  account      text not null default '',          -- last 4 of the bank account
+  period_start date,
+  period_end   date not null,
+  statement    jsonb not null default '{}'::jsonb, -- balances and every line, as read from the statement
+  matches      jsonb not null default '{}'::jsonb, -- line key → {t: 'inv'|'bill'|'auto'|'skip', id, label}
+  status       text not null default 'open',      -- 'open' or 'done'
+  done_at      timestamptz,
+  updated_at   timestamptz not null default now(),
+  unique (account, period_end)
+);
+-- "always": a bank description that's always the same thing (a transfer, or an account for purchases)
+create table if not exists public.fin_bank_rules (
+  id       uuid primary key default gen_random_uuid(),
+  pattern  text not null unique,                   -- the description, cleaned (lower case, no numbers)
+  action   text not null default 'skip',          -- 'skip' (not an expense: label says what) or 'account'
+  label    text not null default '',
+  account  text not null default '',
+  vendor   text not null default ''
+);
+alter table public.fin_bank_recs enable row level security;
+alter table public.fin_bank_rules enable row level security;
+revoke all on public.fin_bank_recs, public.fin_bank_rules from anon;
+grant select, insert, update, delete on public.fin_bank_recs, public.fin_bank_rules to authenticated;
+drop policy if exists "owner" on public.fin_bank_recs;
+create policy "owner" on public.fin_bank_recs for all to authenticated using (public.staff_role() = 'owner') with check (public.staff_role() = 'owner');
+drop policy if exists "owner" on public.fin_bank_rules;
+create policy "owner" on public.fin_bank_rules for all to authenticated using (public.staff_role() = 'owner') with check (public.staff_role() = 'owner');
 
 alter table public.fin_bills enable row level security;
 alter table public.fin_autopay enable row level security;

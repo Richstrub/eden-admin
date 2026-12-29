@@ -1550,7 +1550,7 @@
      anything else on the total (tax, deposits not read as charges) is spread over the invoice's groups. */
   var BUY = [['bfood', 'Food', '#3f7d74'], ['bbev', 'Beverage', '#7a5f98'], ['bpaper', 'Paper goods', '#b5a27a'], ['bother', 'Other', '#8f8a82'], ['bfixed', 'Fixed costs', '#4d6a8a']];
   // fixed costs that come on a day of every month (counted when that day falls inside the weeks shown)
-  var FIXED = [{ label: 'Rent', amount: 6000, day: 1 }];
+  var FIXED = [{ label: 'Rent', amount: 4000, day: 1 }];   // only without fin-accounts.js
   function fixedCosts(from, to) {
     var out = [], d = new Date(from + 'T12:00:00'); d.setDate(1);
     for (; iso(d) <= to; d.setMonth(d.getMonth() + 1)) FIXED.forEach(function (f) { var x = new Date(d.getFullYear(), d.getMonth(), f.day, 12), k = iso(x); if (k >= from && k <= to) out.push({ vendor: f.label, date: k, total: f.amount, top: 'bfixed', fixed: true }); });
@@ -2007,7 +2007,7 @@
         return { cols: ['Week', 'Card fees', 'Fees % of sales', 'Loan repayment', 'Fixed costs', 'Total'],
           rows: per.map(function (x) { var t = x.t, b = x.b; return [wl(x.w), x.w.s.cardFees == null ? { t: 'not in' } : t.fees, { p: pc(t.fees, t.net) }, t.loan, b.bfixed, r2(t.fees + t.loan + b.bfixed)]; }),
           total: ['Total', T.fees, { p: pc(T.fees, NET) }, T.loan, B.bfixed, r2(T.fees + T.loan + B.bfixed)],
-          note: B.fixed.length ? 'Fixed costs: ' + B.fixed.map(function (f) { return f.vendor + ' ' + money(f.total) + ' on ' + wkLabel(f.date); }).join(', ') + '.' : 'Rent ($6,000) counts in the week with the 1st of the month.' };
+          note: B.fixed.length ? 'Fixed costs: ' + B.fixed.map(function (f) { return f.vendor + ' ' + money(f.total) + ' on ' + wkLabel(f.date); }).join(', ') + '.' : 'Rent counts in the week with the 1st of the month.' };
       } }
     };
     var box = h('div', { cls: 'fn-met' });
@@ -2100,7 +2100,7 @@
           var xs = byV[vn], tot = xs.reduce(function (s, x) { return s + x.total; }, 0);
           return h('div', null, [h('b', { text: vn + ' · ' + money(tot) }), h('ul', null, xs.map(function (x) { return h('li', null, [h('span', { text: wkLabel(x.date) + (x.fixed ? ' · ' + x.vendor : (x.no ? ' · #' + x.no : '') + ' · ' + gname[x.top]) }), h('span', { text: money(x.total) })]); }))]);
         })),
-        h('p', { cls: 'fn-note', text: 'Each invoice counts on its invoice date. Lines go to food, beverage or paper goods by the inventory item they were matched to when the invoice was scanned; unmatched vendors, delivery and fuel charges go to Other. Fixed costs: rent, $6,000 on the 1st of every month, counted in the period that includes the 1st.' })]));
+        h('p', { cls: 'fn-note', text: 'Each invoice counts on its invoice date. Lines go to food, beverage or paper goods by the inventory item they were matched to when the invoice was scanned; unmatched vendors, delivery and fuel charges go to Other. Fixed costs: the automatic payments on Invoices (rent and the like), each counted in the period that includes the 1st.' })]));
     }
     if (window.EdenReport) window.EdenReport.wire(cb.box, function () {
       var wk = ws.slice().reverse(), per = wk.map(function (w) { return cashFlowData([w]); });
@@ -2113,7 +2113,7 @@
     if (costsDet) cb.box.appendChild(costsDet);
     var noteEl = (h('p', { cls: 'fn-note', text: 'Percentages are of net sales (' + money(d.t.net) + '); “Total costs” adds up the right-hand column, leaving out sales tax and tips (they pass through) and what’s left. Costs line up with sales: Food costs are kitchen (back of house) labor and food purchases; Beverage & service are servers & bartenders and beverage purchases; Overhead is management, payroll taxes, commission, paper goods, other and fixed costs. From each week’s Transactions CSV (net sales, sales tax, tips, Square’s card fees), the Square loan activity and payroll.' + (d.t.noFees ? ' Card fees are missing for ' + d.t.noFees + (d.t.noFees === 1 ? ' week' : ' weeks') + ' imported before they were read: drop ' + (d.t.noFees === 1 ? 'its' : 'their') + ' Transactions CSV in Weekly payroll again to add them.' : '') + ' Food and beverage sales ' + (d.t.exact === ws.length ? 'are from Square’s Item sales detail' : d.t.exact ? 'are from Square’s Item sales detail for ' + d.t.exact + ' of ' + ws.length + ' weeks and estimated from the items on each check for the rest' : 'are estimated from the items on each check (drop Square’s Item sales detail above for the exact split)') + (d.t.noSplit ? '; ' + d.t.noSplit + (d.t.noSplit === 1 ? ' week was' : ' weeks were') + ' imported before the split, so ' + (d.t.noSplit === 1 ? 'its' : 'their') + ' sales show as “not split” (drop the Transactions CSV in again to split ' + (d.t.noSplit === 1 ? 'it' : 'them') + ')' : '') +
       '. Wages: kitchen hours are back of house, hours outside the tip pool (managing) are management, tip-pool hours are servers & bartenders, salaries go by position' + (d.t.estSplit ? ' (' + d.t.estSplit + (d.t.estSplit === 1 ? ' older week is' : ' older weeks are') + ' split by each person’s position; open ' + (d.t.estSplit === 1 ? 'it' : 'them') + ' in Weekly payroll to split exactly)' : '') +
-      '. Payroll is the payroll company’s invoice less tips' + (d.t.inv < ws.length ? ' (weeks without an invoice count pay only)' : '') + (d.t.est ? '; ' + d.t.est + (d.t.est === 1 ? ' week uses' : ' weeks use') + ' the estimated invoice' : '') + (d.buy.inv ? '. Invoices are the ones scanned in Inventory, by invoice date.' : OV.invErr ? '. Invoices couldn’t be loaded (run supabase/invoices.sql, or sign in as someone with inventory access).' : '. No scanned invoices are dated in this period yet: invoices scanned in Inventory will show here by their date.') + (d.buy.bfixed ? '' : ' Rent ($6,000) counts in any period that includes the 1st of a month.') }));
+      '. Payroll is the payroll company’s invoice less tips' + (d.t.inv < ws.length ? ' (weeks without an invoice count pay only)' : '') + (d.t.est ? '; ' + d.t.est + (d.t.est === 1 ? ' week uses' : ' weeks use') + ' the estimated invoice' : '') + (d.buy.inv ? '. Invoices are the ones scanned in Inventory, by invoice date.' : OV.invErr ? '. Invoices couldn’t be loaded (run supabase/invoices.sql, or sign in as someone with inventory access).' : '. No scanned invoices are dated in this period yet: invoices scanned in Inventory will show here by their date.') + (d.buy.bfixed ? '' : ' Rent (an automatic payment on Invoices) counts in any period that includes the 1st of a month.') }));
     // the explanation sits at the bottom of the Costs in this period dropdown (or its own dropdown when there are no costs)
     if (costsDet) costsDet.appendChild(noteEl);
     else cb.box.appendChild(h('details', { cls: 'fn-who' }, [h('summary', { text: 'How these numbers are worked out' }), noteEl]));
