@@ -4128,3 +4128,11 @@ th.num .mc-sort{text-align:right}
 .view.cv.cv-own{padding:28px 32px 48px}
 .cv-form .cv-check{display:flex!important;align-items:center;justify-content:flex-start;gap:8px;color:var(--ink)}
 .cv-form .cv-check input{width:18px!important;height:18px;margin:0;flex:none;accent-color:var(--ember)}
+.ps-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}
+.ps-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ps-pname{min-width:12ch;text-align:center;font-size:1rem}
+.ps-nav button[disabled]{opacity:.4;cursor:default}
+.ps-custom label{display:flex;align-items:center;gap:6px;font-size:.85rem;color:#6f7276}
+.ps-custom input{font:inherit;padding:5px 8px;border:1px solid rgba(42,46,51,.2);border-radius:8px;background:#fff}
+.ps-note{margin:-4px 0 0}
+.ps-head{width:100%;box-sizing:border-box;justify-content:stretch;align-items:stretch;grid-template-columns:minmax(0,1fr)}

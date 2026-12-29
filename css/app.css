@@ -4610,3 +4610,10 @@ dialog.pr-dlg .ed-btn.ghost{background:var(--fill);color:var(--ink)}
 .od-ordered.on{background:#eef4ff;border-color:#9bb4dd;color:#2c4f86}
 .od-line.is-ordered .od-what b{color:#5b6473}
 .od-line.is-ordered{background:rgba(155,180,221,.08)}
+.ps-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}
+.ps-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ps-pname{min-width:12ch;text-align:center;font-size:1rem}
+.ps-nav button[disabled]{opacity:.4;cursor:default}
+.ps-custom label{display:flex;align-items:center;gap:6px;font-size:.85rem;color:#6f7276}
+.ps-custom input{font:inherit;padding:5px 8px;border:1px solid rgba(42,46,51,.2);border-radius:8px;background:#fff}
+.ps-note{margin:-4px 0 0}

@@ -8,10 +8,10 @@
 (function () {
   'use strict';
 
-  var X = { el: null, ctx: null, rows: null, links: {}, range: '4w', q: '', sort: 'net', loading: false, missing: false, err: '', open: { items: false, order: false } };
+  var X = { el: null, ctx: null, rows: null, links: {}, range: 'month', anchor: '', cFrom: '', cTo: '', q: '', sort: 'net', loading: false, missing: false, err: '', open: { items: false, order: false } };
   var BEV = /beer|wine|liquor|cocktail|beverage|n\/a|drink|spirit|coffee|tea|soda|bar/i;
-  try { var saved = JSON.parse(localStorage.getItem('eden-products') || '{}'); if (saved.range) X.range = saved.range; } catch (e) { /* no storage */ }
-  function remember() { try { localStorage.setItem('eden-products', JSON.stringify({ range: X.range })); } catch (e) { /* no storage */ } }
+  try { var saved = JSON.parse(localStorage.getItem('eden-products') || '{}'); if (saved.range) X.range = { last: 'week', '4w': 'month', '13w': 'quarter', all: 'custom' }[saved.range] || saved.range; if (saved.cFrom) { X.cFrom = saved.cFrom; X.cTo = saved.cTo || ''; } } catch (e) { /* no storage */ }
+  function remember() { try { localStorage.setItem('eden-products', JSON.stringify({ range: X.range, cFrom: X.cFrom, cTo: X.cTo })); } catch (e) { /* no storage */ } }
 
   function h(tag, attrs, kids) {
     var e = document.createElement(tag);
@@ -131,14 +131,48 @@
   }
 
   /* ---------- the period ---------- */
-  var RANGES = [['last', 'Last week of sales'], ['4w', 'Last 4 weeks'], ['13w', 'Last 13 weeks'], ['all', 'All imported']];
-  function period() {
+  var RANGES = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['custom', 'Custom']];
+  function bounds() {
     var rows = X.rows || []; if (!rows.length) return null;
     var last = rows.reduce(function (a, r) { return r.day > a ? r.day : a; }, ''), first = rows.reduce(function (a, r) { return r.day < a ? r.day : a; }, last);
-    var days = { last: 7, '4w': 28, '13w': 91 }[X.range], from = days ? addDays(last, 1 - days) : first;
-    if (from < first) from = first;
-    var n = Math.round((new Date(last + 'T12:00:00') - new Date(from + 'T12:00:00')) / 864e5) + 1;
-    return { from: from, to: last, days: n, weeks: Math.max(1, n / 7), first: first };
+    return { first: first, last: last };
+  }
+  function sundayOf(s) { var d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() - d.getDay()); return iso(d); }
+  function span(kind, a) {   // the day / week / month / quarter holding date a
+    var d = new Date(a + 'T12:00:00'), y = d.getFullYear(), m = d.getMonth();
+    if (kind === 'day') return { from: a, to: a };
+    if (kind === 'week') { var s0 = sundayOf(a); return { from: s0, to: addDays(s0, 6) }; }
+    if (kind === 'quarter') m = m - m % 3;
+    var f = new Date(y, m, 1, 12), t = new Date(y, m + (kind === 'quarter' ? 3 : 1), 0, 12);
+    return { from: iso(f), to: iso(t) };
+  }
+  function shift(dir) {   // move the period back (-1) or forward (+1)
+    var p = period(); if (!p) return;
+    if (X.range === 'custom') { var n = p.span; X.cFrom = addDays(p.from, dir * n); X.cTo = addDays(p.to, dir * n); remember(); paint(); return; }
+    X.anchor = dir < 0 ? addDays(p.from, -1) : addDays(p.to, 1); paint();
+  }
+  function periodName(p) {
+    var d = new Date(p.from + 'T12:00:00'), o = { month: 'short', day: 'numeric' };
+    var t = new Date(p.to + 'T12:00:00'), yr = t.getFullYear();
+    if (X.range === 'day') return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    if (X.range === 'week') return 'Week of ' + d.toLocaleDateString('en-US', o) + ' – ' + t.toLocaleDateString('en-US', o) + ', ' + yr;
+    if (X.range === 'month') return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    if (X.range === 'quarter') return 'Q' + (Math.floor(d.getMonth() / 3) + 1) + ' ' + d.getFullYear() + ' (' + d.toLocaleDateString('en-US', { month: 'short' }) + ' – ' + t.toLocaleDateString('en-US', { month: 'short' }) + ')';
+    return dayLabel(p.from) + ', ' + d.getFullYear() + ' – ' + dayLabel(p.to) + ', ' + yr;
+  }
+  // p.from/p.to: the period chosen; p.days and p.weeks count only the days that have imported sales in it
+  function period() {
+    var b = bounds(); if (!b) return null;
+    var r;
+    if (X.range === 'custom') {
+      r = { from: X.cFrom || b.first, to: X.cTo || b.last };
+      if (r.to < r.from) { var t = r.to; r.to = r.from; r.from = t; }
+    } else r = span(X.range, X.anchor || b.last);
+    var a = r.from < b.first ? b.first : r.from, z = r.to > b.last ? b.last : r.to;
+    var n = z < a ? 0 : Math.round((new Date(z + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5) + 1;
+    var all = Math.round((new Date(r.to + 'T12:00:00') - new Date(r.from + 'T12:00:00')) / 864e5) + 1;
+    return { from: r.from, to: r.to, dataFrom: a, dataTo: z, days: n, span: all, weeks: Math.max(1, n / 7), first: b.first, last: b.last,
+      latest: r.from <= b.last && r.to >= b.last, before: r.to < b.first, after: r.from > b.last };
   }
   function products(p) {
     var by = {};
@@ -236,6 +270,7 @@
     if (!p) { el.appendChild(h('p', { cls: 'an-sub', text: 'No product sales yet. Drop a Square Item sales detail CSV above.' })); return; }
     var list = products(p), total = list.reduce(function (a, x) { return a + x.net; }, 0);
     el.appendChild(rangeBar(p, total, list));
+    if (!list.length) { el.appendChild(h('p', { cls: 'an-sub', text: p.before || p.after ? 'No sales imported for this ' + (X.range === 'custom' ? 'range' : X.range) + '. Imported sales run ' + dayLabel(p.first) + ' – ' + dayLabel(p.last) + '.' : 'No sales on ' + (X.range === 'day' ? 'this day (closed?)' : 'these days') + '.' })); return; }
     el.appendChild(trendChart(p));
     el.appendChild(mixCharts(list, total, p));
     el.appendChild(flow(list, total));
@@ -257,33 +292,62 @@
   function rangeBar(p, total, list) {
     var qtyAll = list.reduce(function (a, x) { return a + x.qty; }, 0);
     var food = list.filter(function (x) { return !isBev(x); }).reduce(function (a, x) { return a + x.net; }, 0);
+    var tabs = h('div', { cls: 'fn-range ps-range', role: 'group', 'aria-label': 'Period' }, RANGES.map(function (o) {
+      return h('button', { type: 'button', cls: 'fn-mbtn' + (X.range === o[0] ? ' on' : ''), text: o[1], 'aria-pressed': X.range === o[0] ? 'true' : 'false', on: { click: function () {
+        if (o[0] === 'custom' && X.range !== 'custom') { X.cFrom = p.from; X.cTo = p.to; }   // start custom from what's on screen
+        else if (X.range !== 'custom') X.anchor = p.latest ? '' : (p.to > p.last ? p.last : p.to < p.first ? p.first : p.to);
+        X.range = o[0]; remember(); paint();
+      } } });
+    }));
+    var nav;
+    if (X.range === 'custom') {
+      var f = h('input', { type: 'date', value: p.from, min: p.first, max: p.last, 'aria-label': 'From' }), t = h('input', { type: 'date', value: p.to, min: p.first, max: p.last, 'aria-label': 'Through' });
+      var go = function () { if (!f.value || !t.value) return; X.cFrom = f.value; X.cTo = t.value; remember(); paint(); };
+      f.addEventListener('change', go); t.addEventListener('change', go);
+      nav = h('div', { cls: 'ps-nav ps-custom' }, [
+        h('label', null, [h('span', { text: 'From' }), f]), h('label', null, [h('span', { text: 'Through' }), t]),
+        h('button', { type: 'button', cls: 'ed-btn small', text: 'All imported', on: { click: function () { X.cFrom = p.first; X.cTo = p.last; remember(); paint(); } } })
+      ]);
+    } else {
+      nav = h('div', { cls: 'ps-nav' }, [
+        h('button', { type: 'button', cls: 'ed-btn small', text: '←', 'aria-label': 'Previous ' + X.range, disabled: p.to <= p.first ? true : null, on: { click: function () { shift(-1); } } }),
+        h('b', { cls: 'ps-pname', text: periodName(p) }),
+        h('button', { type: 'button', cls: 'ed-btn small', text: '→', 'aria-label': 'Next ' + X.range, disabled: p.to >= p.last ? true : null, on: { click: function () { shift(1); } } }),
+        h('button', { type: 'button', cls: 'ed-btn small', text: 'Latest', disabled: p.latest ? true : null, on: { click: function () { X.anchor = ''; paint(); } } })
+      ]);
+    }
+    var partial = p.days && (p.dataFrom > p.from || p.dataTo < p.to);
+    var short = p.days < 7;
     return h('div', { cls: 'ps-head' }, [
-      h('div', { cls: 'fn-range ps-range' }, RANGES.map(function (o) { return h('button', { type: 'button', cls: 'fn-mbtn' + (X.range === o[0] ? ' on' : ''), text: o[1], 'aria-pressed': X.range === o[0] ? 'true' : 'false', on: { click: function () { X.range = o[0]; remember(); paint(); } } }); })),
+      h('div', { cls: 'ps-bar' }, [tabs, nav]),
+      partial ? h('p', { cls: 'an-sub ps-note', text: 'Imported sales cover ' + dayLabel(p.dataFrom) + ' – ' + dayLabel(p.dataTo) + ' of this ' + (X.range === 'custom' ? 'range' : X.range) + '.' }) : null,
       h('div', { cls: 'ps-kpis' }, [
-        kpi('Product sales', money0(total), dayLabel(p.from) + ' – ' + dayLabel(p.to)),
-        kpi('Per week', money0(total / p.weeks), p.days <= 7 ? 'one week of sales' : qty(Math.round(p.weeks * 10) / 10) + ' weeks'),
+        kpi('Product sales', money0(total), p.days ? dayLabel(p.dataFrom) + (p.dataFrom === p.dataTo ? '' : ' – ' + dayLabel(p.dataTo)) : 'no sales imported'),
+        short ? kpi('Per day open', money0(total / Math.max(1, openDays(p))), openDays(p) + ' day' + (openDays(p) === 1 ? '' : 's') + ' with sales')
+          : kpi('Per week', money0(total / p.weeks), qty(Math.round(p.weeks * 10) / 10) + ' weeks'),
         kpi('Items sold', Math.round(qtyAll).toLocaleString(), list.length + ' products'),
         kpi('Food / beverage', total ? Math.round(food / total * 100) + ' / ' + (100 - Math.round(food / total * 100)) : '–', '% of product sales')
       ])
     ]);
   }
+  function openDays(p) { var d = {}; (X.rows || []).forEach(function (r) { if (r.day >= p.from && r.day <= p.to) d[r.day] = 1; }); return Object.keys(d).length; }
   // food and beverage sales over the period: by week (by day for a single week), drawn like the Financials charts
   function trendChart(p) {
     var Pay = window.EdenPayroll; if (!Pay || !Pay.vbars) return h('span');
-    var daily = p.days <= 7, by = {};
+    var daily = p.span <= 31, monthly = p.span > 190, by = {};
     var sunday = function (d) { var x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - x.getDay()); return iso(x); };
     (X.rows || []).forEach(function (r) {
       if (r.day < p.from || r.day > p.to) return;
-      var k = daily ? r.day : sunday(r.day), o = by[k] = by[k] || { food: 0, bev: 0, qty: 0 };
+      var k = daily ? r.day : monthly ? r.day.slice(0, 7) + '-01' : sunday(r.day), o = by[k] = by[k] || { food: 0, bev: 0, qty: 0 };
       if (isBev(r)) o.bev += r.net; else o.food += r.net; o.qty += r.qty;
     });
     var keys = Object.keys(by).sort(); if (!keys.length) return h('span');
-    var lab = function (k) { var d = new Date(k + 'T12:00:00'); return daily ? d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + (d.getMonth() + 1) + '/' + d.getDate() : (d.getMonth() + 1) + '/' + d.getDate(); };
+    var lab = function (k) { var d = new Date(k + 'T12:00:00'); return daily ? (p.span <= 7 ? d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' : '') + (d.getMonth() + 1) + '/' + d.getDate() : monthly ? d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }) : (d.getMonth() + 1) + '/' + d.getDate(); };
     var FOOD = '#b0703f', BEVC = '#2a2e33';
-    return Pay.vbars({ title: daily ? 'Product sales by day' : 'Product sales by week', stack: true, cats: keys.map(lab),
+    return Pay.vbars({ title: daily ? 'Product sales by day' : monthly ? 'Product sales by month' : 'Product sales by week', stack: true, cats: keys.map(lab),
       series: [{ label: 'Food', color: FOOD, values: keys.map(function (k) { return by[k].food; }) }, { label: 'Beverage', color: BEVC, values: keys.map(function (k) { return by[k].bev; }) }],
-      sub: dayLabel(p.from) + ' – ' + dayLabel(p.to) + (daily ? '' : ' · weeks start on Sunday'),
-      tip: function (i) { var o = by[keys[i]], t = o.food + o.bev; return '<b>' + (daily ? dayLabel(keys[i]) : 'Week of ' + lab(keys[i])) + '</b><span><i style="background:' + FOOD + '"></i>Food ' + money(o.food) + (t ? ' · ' + Math.round(o.food / t * 100) + '%' : '') + '</span><span><i style="background:' + BEVC + '"></i>Beverage ' + money(o.bev) + (t ? ' · ' + Math.round(o.bev / t * 100) + '%' : '') + '</span><span>' + money(t) + ' · ' + Math.round(o.qty) + ' sold</span>'; } });
+      sub: dayLabel(p.from) + ' – ' + dayLabel(p.to) + (daily || monthly ? '' : ' · weeks start on Sunday'),
+      tip: function (i) { var o = by[keys[i]], t = o.food + o.bev; return '<b>' + (daily ? dayLabel(keys[i]) : monthly ? new Date(keys[i] + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Week of ' + lab(keys[i])) + '</b><span><i style="background:' + FOOD + '"></i>Food ' + money(o.food) + (t ? ' · ' + Math.round(o.food / t * 100) + '%' : '') + '</span><span><i style="background:' + BEVC + '"></i>Beverage ' + money(o.bev) + (t ? ' · ' + Math.round(o.bev / t * 100) + '%' : '') + '</span><span>' + money(t) + ' · ' + Math.round(o.qty) + ' sold</span>'; } });
   }
   function kpi(t, v, s) { return h('div', { cls: 'ps-kpi' }, [h('small', { text: t }), h('b', { text: v }), h('span', { text: s })]); }
 
@@ -424,6 +488,13 @@
 
   function orderBox(p, list) {
     var det = h('details', { cls: 'ps-sec' }); det.open = X.open.order; det.addEventListener('toggle', function () { X.open.order = det.open; });
+    var base = p;
+    if (p.days < 7) {   // a day or a part week is too little to order from: use the 4 weeks ending with it
+      var to = p.dataTo || p.last, fr = addDays(to, -27); if (fr < p.first) fr = p.first;
+      var nn = Math.round((new Date(to + 'T12:00:00') - new Date(fr + 'T12:00:00')) / 864e5) + 1;
+      base = { from: fr, to: to, days: nn, weeks: Math.max(1, nn / 7) }; list = products(base);
+    }
+    p = base;
     var g = orderGuide(p, list), Inv = window.EdenInventory;
     var countBtn = h('button', { type: 'button', cls: 'ed-btn small pr-accent', text: 'Enter this month’s count', on: { click: function () { if (Inv && Inv.enterCount) Inv.enterCount(); else location.hash = '#inventory'; } } });
     var newest = X.counts.length ? X.counts[0].count_date : null, thisMonth = newest && newest.slice(0, 7) === iso(new Date()).slice(0, 7);
