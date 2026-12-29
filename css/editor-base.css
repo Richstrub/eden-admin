@@ -137,3 +137,15 @@ td.lib-na{color:var(--stone,#9a958c)}
 .lib-inv{min-width:0}
 .lib-inv .lib-miss{white-space:normal}
 .lib-link .iv-vsel{width:100%;min-width:0;flex:1 1 100%}
+.lib-calc{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+.lib-peroz{margin:0;display:grid;gap:2px}
+.lib-peroz b{font-family:var(--serif);font-weight:500;font-size:1.2rem}
+.lib-peroz span{font-size:.78rem;color:var(--stone,#6b655c)}
+.lib-seg{justify-self:start}
+.lib-calcin{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lib-calcin input{width:100%;box-sizing:border-box}
+.lib-out{display:grid;gap:3px;font-size:.88rem}
+.lib-o{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px dotted var(--line)}
+.lib-o b{font-weight:500}
+.lib-o.hi b{color:#b2452a}.lib-o.ok b{color:#2f6b3a}.lib-o.lo b{color:#2f6b3a}
+.lib-o.tgt{color:var(--stone,#6b655c);font-size:.82rem}

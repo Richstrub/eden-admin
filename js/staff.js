@@ -1037,6 +1037,62 @@
     var linked = items.filter(function (x) { return Array.isArray(x.menu_refs) && x.menu_refs.some(function (r) { return r && r.name === it.name && (!tid || !r.tab || r.tab === tid); }); })[0];
     return linked || items.filter(function (x) { return x.category !== 'food' && fold(x.name).trim() === k; })[0] || null;
   }
+  /* cost per oz, and a COGS calculator: type a price (and a pour), see what the pour costs and its cost % */
+  function libPerOz(inv, kind) {   // [cost per oz, how it was worked out] or [null, why not]
+    var C = window.EdenCosting; if (!C) return [null, 'Costing isn’t loaded'];
+    var one = C.oneCost(inv); if (one == null) return [null, 'Add a cost to work this out'];
+    var u = String(inv.unit || '').toLowerCase();
+    if (/keg/.test(u) || /keg/.test(String(inv.pack || '').toLowerCase())) { var ko = C.kegOz(inv); return [one / ko, '$' + one.toFixed(2) + ' a keg ÷ ' + Math.round(ko) + ' oz']; }
+    var t = String((inv.pack || '') + ' ' + (inv.name || '')).toLowerCase(), m = t.match(/(\d+(?:\.\d+)?)\s*(?:fl\.?\s*)?oz\b/);
+    if (m && kind !== 'wine' && kind !== 'spirits') return [one / +m[1], '$' + one.toFixed(2) + ' each ÷ ' + m[1] + ' oz'];
+    if (kind === 'wine' || kind === 'spirits' || /ml\b|\d\s*l\b/.test(t)) { var ml = C.bottleMl(inv), oz = ml / 29.5735; return [one / oz, '$' + one.toFixed(2) + ' a bottle ÷ ' + (Math.round(oz * 10) / 10) + ' oz (' + ml + ' ml)']; }
+    return [null, 'Counted by the ' + (inv.unit || 'unit') + ', so there’s no per-oz cost'];
+  }
+  function libCalc(it, inv, kind, g) {
+    var C = window.EdenCosting, S = (C && C.settings) || { glass_oz: 5, pour_oz: 1.5, draught_oz: 16 };
+    var box = libEl('div', 'lib-calc'), po = libPerOz(inv, kind), per = po[0];
+    var top = libEl('p', 'lib-peroz');
+    top.appendChild(libEl('b', null, per != null ? '$' + per.toFixed(2) + ' per oz' : 'Cost per oz: —'));
+    top.appendChild(libEl('span', null, po[1])); box.appendChild(top);
+    var one = C ? C.oneCost(inv) : null;
+    // pour choices that fit the item
+    var opts = [];
+    if (kind === 'wine') { opts.push(['Glass', S.glass_oz, it.glass]); var bo = (C ? C.bottleMl(inv) : 750) / 29.5735; opts.push(['Bottle', bo, it.bottle || (!it.glass ? it.price : '')]); }
+    else if (kind === 'spirits') opts.push(['Pour', S.pour_oz, it.price]);
+    else if (per != null) { var dz = (String(it.desc || '').match(/(\d+)\s*oz/) || [])[1]; opts.push(['Pour', dz ? +dz : S.draught_oz, it.price]); }
+    var byUnit = per == null && one != null;   // cans, soda: one of them is the serving
+    if (byUnit) opts = [['Each', 1, it.price]];
+    if (!opts.length) { box.appendChild(libEl('p', 'iv-hint', 'Add a cost above to use the calculator.')); return box; }
+    var seg = libEl('div', 'iv-seg lib-seg'), cur = 0;
+    var pr = libEl('input'), oz = libEl('input'), out = libEl('div', 'lib-out');
+    pr.inputMode = 'decimal'; oz.inputMode = 'decimal'; pr.setAttribute('aria-label', 'Price'); oz.setAttribute('aria-label', 'Pour size in ounces');
+    function pick(i) { cur = i; [].forEach.call(seg.children, function (b, j) { b.setAttribute('aria-selected', j === i ? 'true' : 'false'); }); oz.value = Math.round(opts[i][1] * 10) / 10; oz.dataset.exact = opts[i][1]; pr.value = String(opts[i][2] || '').replace(/[^0-9.]/g, ''); ozw.hidden = byUnit; calc(); }
+    if (opts.length > 1) opts.forEach(function (o, i) { var b = libEl('button', null, o[0]); b.type = 'button'; b.onclick = function () { pick(i); }; seg.appendChild(b); });
+    function calc() {
+      out.innerHTML = '';
+      var p = parseFloat(pr.value), z = byUnit ? 1 : parseFloat(oz.value);
+      if (!byUnit && oz.dataset.exact && Math.abs(z - +oz.dataset.exact) < 0.051) z = +oz.dataset.exact;   // the bottle's exact size, not its rounded oz
+      var cost = byUnit ? one : (per != null && z > 0 ? per * z : null);
+      if (cost == null) { out.appendChild(libEl('p', 'iv-hint', 'Add a cost above to see the COGS.')); return; }
+      var row = function (k, v, cls) { var d = libEl('div', 'lib-o' + (cls ? ' ' + cls : '')); d.appendChild(libEl('span', null, k)); d.appendChild(libEl('b', null, v)); out.appendChild(d); };
+      row(byUnit ? 'Cost of one' : 'Cost of ' + (Math.round(z * 10) / 10) + ' oz', '$' + cost.toFixed(2));
+      if (p > 0) {
+        var pct = cost / p;
+        row('COGS', (Math.round(pct * 1000) / 10) + '%', pct > 0.35 ? 'hi' : pct < 0.2 ? 'lo' : 'ok');
+        row('Profit per serving', '$' + (p - cost).toFixed(2));
+      } else row('COGS', 'Type a price');
+      [0.2, 0.25, 0.3].forEach(function (t) { row('Price for ' + Math.round(t * 100) + '%', '$' + (Math.ceil(cost / t)).toFixed(0), 'tgt'); });
+    }
+    var prw = libEl('label', 'ed-field'); prw.appendChild(libEl('span', null, 'Price ($)')); prw.appendChild(pr);
+    var ozw = libEl('label', 'ed-field'); ozw.appendChild(libEl('span', null, 'Pour (oz)')); ozw.appendChild(oz);
+    pr.oninput = calc; oz.oninput = calc;
+    var ins = libEl('div', 'lib-calcin'); ins.appendChild(prw); ins.appendChild(ozw);
+    box.appendChild(libEl('h4', 'lib-invh', 'COGS calculator'));
+    if (opts.length > 1) box.appendChild(seg);
+    box.appendChild(ins); box.appendChild(out);
+    pick(0);
+    return box;
+  }
   function libInvPanel(r, body) {   // the inventory side of the item, shown under Fill in
     var it = r.it, t = r.t, kind = invKind(t), box = libEl('div', 'lib-inv');
     box.appendChild(libEl('h4', 'lib-invh', 'Inventory'));
@@ -1057,6 +1113,7 @@
         sv.forEach(function (x) { fact(x.label, (x.cost != null ? '$' + x.cost.toFixed(2) + ' cost' : 'no cost') + ' · $' + x.price + ' price' + (x.pct != null ? ' · ' + Math.round(x.pct * 1000) / 10 + '% cost' : '')); });
       }
       box.appendChild(dl);
+      box.appendChild(libCalc(it, inv, kind, r.g));
       var cw = libEl('label', 'ed-field lib-cost'); cw.appendChild(libEl('span', null, 'Cost per ' + (inv.unit || 'unit') + ' ($)'));
       var ci = libEl('input'); ci.inputMode = 'decimal'; ci.value = inv.cost != null && inv.cost !== '' ? String(inv.cost) : ''; ci.disabled = !ed.canWrite;
       ci.addEventListener('change', function () {
