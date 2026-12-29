@@ -269,10 +269,12 @@
     ((menu && menu.tabs) || []).forEach(function (t) {
       var kind = tabKind(t);
       (t.groups || []).forEach(function (g) {
+        // aperitifs, vermouths and amari on the Cocktails tab are a pour of one bottle, costed like spirits, not cocktails
+        var gkind = kind === 'bar' && /aperiti|vermouth|amaro|amari|liqueur|digestiv|bitter/.test(norm(g.title || '')) ? 'spirits' : kind;
         (g.items || []).forEach(function (mi) {
           if (!mi || mi.hidden || !mi.name) return;
           var m = { tab: t.id, tabLabel: t.label, group: g.title || '', name: mi.name, desc: mi.desc || '' }, k = key(m);
-          var base0 = { tab: t.id, tabLabel: t.label, kind: kind, group: m.group, name: m.name, desc: m.desc, key: k, menu: m };
+          var base0 = { tab: t.id, tabLabel: t.label, kind: gkind, group: m.group, name: m.name, desc: m.desc, key: k, menu: m };
           var fr = food[k];
           if (fr) {
             var tot = 0, ok = 0, why = [];
@@ -280,7 +282,7 @@
             out.push(Object.assign({}, base0, { serving: '', price: price(mi.price), cost: ok ? tot : null, from: 'recipe', parts: fr.map(function (x) { return { label: x.r.name, amt: (x.l.qty == null ? 1 : x.l.qty) + ' ' + (x.l.unit || x.r.yield_unit || ''), cost: x.c.cost, rid: x.r.id }; }), issues: why }));
             return;
           }
-          if (kind === 'bar') {
+          if (gkind === 'bar') {
             var b = builds[norm(mi.name)];
             if (b) { var bc = buildCost(b); out.push(Object.assign({}, base0, { serving: '', price: price(mi.price), cost: bc.cost, from: 'build', parts: [{ label: 'Cocktail build: ' + (b.name || mi.name), cost: bc.cost }], issues: bc.missing ? [bc.missing + ' ingredient' + (bc.missing === 1 ? '' : 's') + ' without a price'] : [] })); return; }
           }

@@ -51,7 +51,7 @@
     if (/wine/.test(tab)) return 'wine';
     if (/beer|soft/.test(tab)) return /draught|draft|tap/.test(g) ? 'draught' : /can|bottle/.test(g) ? 'can' : 'each';
     if (/spirit/.test(tab)) return 'pour';
-    if (/bar|cocktail/.test(tab)) return /mocktail/.test(g) ? 'none' : /aperitif|amaro|liqueur|digestif/.test(g) ? 'pour' : 'cocktail';
+    if (/bar|cocktail/.test(tab)) return /mocktail/.test(g) ? 'none' : /aperiti|vermouth|amaro|amari|liqueur|digestiv|bitter/.test(g) ? 'pour' : 'cocktail';
     if (/coffee|tea/.test(tab)) return 'none';
     if (/m-food|kitchen/.test(tab)) return 'none';   // plates are costed with recipes, not one inventory item
     return 'each';
