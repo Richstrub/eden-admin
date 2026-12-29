@@ -545,7 +545,8 @@
       h('a', { href: '#payroll', 'data-sub': 'week', text: 'Weekly payroll' }),
       h('a', { href: '#payroll/past', 'data-sub': 'past', text: 'Past payroll' }),
       h('a', { href: '#financials/products', 'data-sub': 'products', text: 'Product sales' }),
-      h('a', { href: '#financials/pnl', 'data-sub': 'pnl', text: 'Profit and loss' })
+      h('a', { href: '#financials/pnl', 'data-sub': 'pnl', text: 'Profit and loss' }),
+      h('a', { href: '#financials/invoices', 'data-sub': 'invoices', text: 'Invoices' })
     ]);
     wrap.appendChild(h('div', { cls: 'an-head' }, [h('div', null, [h('p', { cls: 'sc-eyebrow', text: 'Owner only' }), h('h1', { cls: 'sc-week', text: 'Financials' })]), tabs]));
     P.pane = h('div', { cls: 'pr-pane' });
@@ -575,6 +576,7 @@
     P.el.querySelectorAll('.an-tabs a').forEach(function (a) { a.setAttribute('aria-current', a.getAttribute('data-sub') === P.sub ? 'page' : 'false'); });
     var el = P.pane; el.innerHTML = ''; P.refs = {};
     if (P.sub === 'products') { if (window.EdenProducts) window.EdenProducts.show(el, P.ctx); return; }
+    if (P.sub === 'invoices') { if (window.EdenInvoices) window.EdenInvoices.show(el, P.ctx); return; }
     if (P.sub === 'overview') { paintOverview(el, loading); return; }
     if (P.sub === 'pnl') { paintPnl(el, loading); return; }
     if (P.sub === 'past') { paintPast(el, loading); return; }
@@ -1052,8 +1054,9 @@
       sb().from('employees').select('*').order('name'),
       sb().from('pay_rates').select('*'),
       sb().from('payroll_settings').select('invoice').eq('id', 1).maybeSingle(),
-      sb().from('inventory_invoices').select('*').gte('invoice_date', iso(addDays(new Date(), -400))).order('invoice_date', { ascending: false }).limit(3000),
-      sb().from('inventory_items').select('id,category')
+      sb().from('inventory_invoices').select('*').gte('invoice_date', iso(addDays(new Date(), -1200))).order('invoice_date', { ascending: false }).limit(3000),
+      sb().from('inventory_items').select('id,category'),
+      window.EdenAcct ? window.EdenAcct.load(sb(), iso(addDays(new Date(), -1200))) : null
     ]).then(function (all) {
       var r = all[0];
       if (my !== P.seq) return;
@@ -1423,16 +1426,18 @@
     var d = cashFlowData(ws), t = d.t, b = d.buy;
     var wages = r2(ws.reduce(function (a, w) { return a + (w.s.wages || 0); }, 0)), split = r2(t.mgmt + t.boh + t.foh), other = r2(t.cost - Math.max(wages, split) - t.comm);
     var wun = r2(wages - split); if (wun < 1) wun = 0;
-    // rent by calendar month: once for each month the weeks belong to (by week, it lands in the week holding the 1st)
-    if (PL.by !== 'week') { var ms = {}; ws.forEach(function (w) { var d = addDays(new Date(w.week + 'T12:00:00'), 3); ms[d.getFullYear() + '-' + d.getMonth()] = 1; });
-      var fx = FIXED.reduce(function (a, f) { return a + f.amount; }, 0); b.bfixed = r2(fx * Object.keys(ms).length); }
+    // automatic payments (rent…) by calendar month: once for each month the weeks belong to (by week, on their own day)
+    if (PL.by !== 'week') { var ms = {}; ws.forEach(function (w) { var d = addDays(new Date(w.week + 'T12:00:00'), 3); ms[d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')] = 1; });
+      b = purchases(ws, Object.keys(ms).sort()); }
     var L = {
       food: t.food, bev: t.bev, unsplit: t.unsplit, sales: t.net,
       cfood: b.bfood, cbev: b.bbev, cpaper: b.bpaper, cogs: r2(b.bfood + b.bbev + b.bpaper),
       mgmt: t.mgmt, boh: t.boh, foh: t.foh, wun: wun, comm: t.comm, ptax: Math.max(0, other), labor: t.cost,
-      rent: b.bfixed, fees: t.fees, oth: b.bother, opex: r2(b.bfixed + t.fees + b.bother),
+      fees: t.fees, opex: r2(b.bfixed + t.fees + b.bother), acct: b.acct,
       loan: t.loan, weeks: ws.length, noFees: t.noFees || 0, est: t.est, noInv: ws.length - t.inv, noSplit: t.noSplit, invs: b.list.length
     };
+    Object.keys(b.acct || {}).forEach(function (k) { if (window.EdenAcct && !window.EdenAcct.isCogs(k)) L['a:' + k] = b.acct[k]; });
+    if (!window.EdenAcct) { L['a:rent'] = b.bfixed; L['a:other'] = b.bother; }
     L.gross = r2(L.sales - L.cogs); L.prime = r2(L.cogs + L.labor); L.net = r2(L.gross - L.labor - L.opex); L.cash = r2(L.net - L.loan);
     return L;
   }
@@ -1442,15 +1447,21 @@
     ['gross', 'Gross profit', 'big'],
     ['h', 'Labor'], ['mgmt', 'Management', 'opt'], ['boh', 'Kitchen', 'opt'], ['foh', 'Front of house (less tips)', 'opt'], ['wun', 'Wages (not split by area)', 'opt'], ['comm', 'Commission', 'opt'], ['ptax', 'Payroll taxes & fees'], ['labor', 'Total labor', 'tot'],
     ['prime', 'Prime cost (goods + labor)', 'mid'],
-    ['h', 'Operating expenses'], ['rent', 'Rent & fixed costs'], ['fees', 'Card processing fees'], ['oth', 'Delivery & other purchases'], ['opex', 'Total operating expenses', 'tot'],
+    ['h', 'Operating expenses'], ['ACCTS'], ['fees', 'Card processing fees'], ['opex', 'Total operating expenses', 'tot'],
     ['net', 'Net operating profit', 'big'],
     ['h', 'Below the line'], ['loan', 'Square loan repayment'], ['cash', 'Cash left after the loan', 'tot']
   ];
+  function plRows(T) {   // the expense accounts with money in them go where ['ACCTS'] is, in chart order
+    var A = window.EdenAcct, keys = Object.keys(T).filter(function (k) { return k.indexOf('a:') === 0 && T[k]; }).map(function (k) { return k.slice(2); });
+    if (A) keys.sort(function (a, b) { return (A.acct(a).sort || 0) - (A.acct(b).sort || 0); });
+    var acc = keys.map(function (k) { return ['a:' + k, A ? A.acct(k).name : k === 'rent' ? 'Rent' : 'Other purchases']; });
+    return [].concat.apply([], PL_ROWS.map(function (r) { return r[0] === 'ACCTS' ? acc : [r]; }));
+  }
   function plPct(k, L) {   // food and beverage cost against their own sales; everything else against total net sales
     var base = k === 'cfood' ? L.food : k === 'cbev' ? L.bev : L.sales;
     if (k === 'food' || k === 'bev' || k === 'unsplit') base = L.sales;
     if (k === 'sales' || !base) return '';
-    return (L[k] / base * 100).toFixed(1) + '%';
+    return ((L[k] || 0) / base * 100).toFixed(1) + '%';
   }
   function paintPnl(el, loading) {
     if (loading || !OV.weeks) { el.appendChild(h('p', { cls: 'an-sub', text: 'Loading…' })); return; }
@@ -1496,10 +1507,11 @@
     // the statement
     var many = cols.length > 1;
     var head = h('tr', null, [h('th', { text: '' })].concat(cols.map(function (c) { return h('th', { cls: 'r' }, [h('b', { text: c.name.a }), h('small', { text: c.name.b })]); })).concat(many ? [h('th', { cls: 'r pl-tot' }, [h('b', { text: 'Total' }), h('small', { text: T.weeks + ' weeks' })])] : []));
-    var body = PL_ROWS.filter(function (r) { return r[2] !== 'opt' || T[r[0]]; }).map(function (r) {
+    var rowsX = plRows(T);
+    var body = rowsX.filter(function (r) { return r[2] !== 'opt' || T[r[0]]; }).map(function (r) {
       if (r[0] === 'h') return h('tr', { cls: 'pl-h' }, h('th', { colspan: String(cols.length + (many ? 2 : 1)), text: r[1] }));
       var cell = function (L, tot) {
-        var v = L[r[0]], neg = v < 0 && /gross|net|cash/.test(r[0]);
+        var v = L[r[0]] || 0, neg = v < 0 && /gross|net|cash/.test(r[0]);
         return h('td', { cls: 'r' + (tot ? ' pl-tot' : '') + (neg ? ' pl-negv' : '') }, [h('span', { text: money0s(v) }), PL.pct ? h('small', { text: plPct(r[0], L) }) : null]);
       };
       return h('tr', { cls: r[2] ? 'pl-' + r[2] : '' }, [h('th', { text: r[1] })].concat(cols.map(function (c) { return cell(c.L); })).concat(many ? [cell(T, true)] : []));
@@ -1507,7 +1519,7 @@
     var tbl = h('table', { cls: 'fn-tbl pl-tbl' }, [h('thead', null, head), h('tbody', null, body)]);
     var csv = h('button', { type: 'button', cls: 'ed-btn small', text: 'Download CSV', on: { click: function () {
       var lines = [['', ].concat(cols.map(function (c) { return c.name.a; })).concat(many ? ['Total'] : [])];
-      PL_ROWS.forEach(function (r) { if (r[0] === 'h') { lines.push([r[1]]); return; } if (r[2] === 'opt' && !T[r[0]]) return; lines.push([r[1]].concat(cols.map(function (c) { return r2(c.L[r[0]]); })).concat(many ? [r2(T[r[0]])] : [])); });
+      rowsX.forEach(function (r) { if (r[0] === 'h') { lines.push([r[1]]); return; } if (r[2] === 'opt' && !T[r[0]]) return; lines.push([r[1]].concat(cols.map(function (c) { return r2(c.L[r[0]] || 0); })).concat(many ? [r2(T[r[0]])] : [])); });
       var txt = lines.map(function (x) { return x.map(function (c) { c = String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\n');
       var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv' })); a.download = 'eden-profit-and-loss-' + PL.by + '-' + shown[0].ws[shown[0].ws.length - 1].week + '.csv'; a.click();
     } } });
@@ -1522,7 +1534,7 @@
     if (!T.invs) notes.push(OV.invErr ? 'Invoices couldn’t be loaded (run supabase/invoices.sql), so cost of goods is empty.' : 'No invoices scanned in Inventory are dated in these weeks yet, so cost of goods is empty.');
     el.appendChild(h('div', { cls: 'pl-notes' }, [
       notes.length ? h('ul', null, notes.map(function (t) { return h('li', { text: t }); })) : null,
-      h('p', { cls: 'an-sub', text: 'Cost of goods is what was bought (invoices by invoice date), not adjusted for inventory on hand. Food and beverage purchases show as a % of food and beverage sales; everything else is a % of total net sales. Labor is the payroll company’s invoice less tips. Rent ($6,000) counts on the 1st of each month. Sales tax and tips pass through and are left out. A week goes in the ' + (PL.by === 'week' ? 'month' : PL.by) + ' that holds its Wednesday.' })
+      h('p', { cls: 'an-sub', text: 'Cost of goods is what was bought (invoices by invoice date), not adjusted for inventory on hand. Food and beverage purchases show as a % of food and beverage sales; everything else is a % of total net sales. Labor is the payroll company’s invoice less tips. Expenses come from Invoices (bills, purchases and automatic payments, by their accounts); automatic payments count once in each month they’re paid. Sales tax and tips pass through and are left out. A week goes in the ' + (PL.by === 'week' ? 'month' : PL.by) + ' that holds its Wednesday.' })
     ]));
   }
   function money0s(n) { n = Math.round(+n || 0); return (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US'); }
@@ -1544,35 +1556,23 @@
     for (; iso(d) <= to; d.setMonth(d.getMonth() + 1)) FIXED.forEach(function (f) { var x = new Date(d.getFullYear(), d.getMonth(), f.day, 12), k = iso(x); if (k >= from && k <= to) out.push({ vendor: f.label, date: k, total: f.amount, top: 'bfixed', fixed: true }); });
     return out;
   }
-  function purchases(ws) {
-    var out = { bfood: 0, bbev: 0, bpaper: 0, bother: 0, bfixed: 0, total: 0, inv: 0, list: [], fixed: [] };
+  function purchases(ws, months) {
+    var out = { bfood: 0, bbev: 0, bpaper: 0, bother: 0, bfixed: 0, total: 0, inv: 0, list: [], fixed: [], acct: {}, accts: [] };
     if (!ws.length) return out;
-    var from = ws[ws.length - 1].week, to = iso(addDays(new Date(ws[0].week + 'T12:00:00'), 6));
-    out.fixed = fixedCosts(from, to); out.fixed.forEach(function (f) { out.bfixed += f.total; out.total += f.total; });
-    if (!OV.invoices) return out;
-    var key = { food: 'bfood', bev: 'bbev', paper: 'bpaper' };
-    OV.invoices.forEach(function (v) {
-      var dt = v.invoice_date; if (!dt || dt < from || dt > to) return;
-      var lines = Array.isArray(v.lines) ? v.lines : [], g = { bfood: 0, bbev: 0, bpaper: 0, bother: 0 }, loose = 0;
-      lines.forEach(function (L) {
-        var amt = +L.extended; if (!isFinite(amt) || !amt) { amt = (+L.unit_price || 0) * (+L.qty || 0); } if (!amt) return;
-        var k = L.item_id && key[OV.itemCat[L.item_id]];
-        if (k) g[k] += amt; else loose += amt;
-      });
-      var top = Object.keys(g).sort(function (a, b) { return g[b] - g[a]; })[0];
-      if (!g[top]) top = 'bother';
-      g[top] += loose;
-      var fees = +v.fees_total || 0, lsum = g.bfood + g.bbev + g.bpaper + g.bother;
-      var total = v.total != null && isFinite(+v.total) && +v.total > 0 ? +v.total : lsum + fees;
-      var rest = total - fees;   // what the goods come to on the invoice's total
-      if (lsum > 0 && rest > 0) Object.keys(g).forEach(function (k) { g[k] = g[k] * rest / lsum; });
-      else if (rest > 0) g.bother = rest;
-      Object.keys(g).forEach(function (k) { out[k] += g[k]; }); out.bother += Math.max(0, fees); out.total += total; out.inv += total;   // delivery and fuel charges count as Other
-      out.list.push({ vendor: v.vendor || 'Unknown vendor', date: dt, no: v.invoice_no || '', total: total, top: top });
+    var from = ws[ws.length - 1].week, to = iso(addDays(new Date(ws[0].week + 'T12:00:00'), 6)), A = window.EdenAcct;
+    if (!A) { out.fixed = fixedCosts(from, to); out.fixed.forEach(function (f) { out.bfixed += f.total; out.total += f.total; }); return out; }
+    var sp = A.spend(from, to, OV.invoices || [], OV.itemCat || {}, months ? { months: months } : null);
+    out.acct = sp.by; out.bfood = sp.grp.food; out.bbev = sp.grp.bev; out.bpaper = sp.grp.paper;
+    var cogsTop = function (by) { return ['bfood', 'bbev', 'bpaper'].filter(function (k) { return by[k.slice(1) === 'bev' ? 'bev' : k.slice(1)]; })[0]; };
+    sp.list.forEach(function (x) {
+      if (x.kind === 'auto') { Object.keys(x.by).forEach(function (k) { if (!A.isCogs(k)) out.bfixed += x.by[k]; }); out.fixed.push({ vendor: x.vendor, date: x.date, total: x.total, top: 'bfixed', fixed: true }); return; }
+      var big = Object.keys(x.by).sort(function (p, q) { return x.by[q] - x.by[p]; })[0], g = A.grpOf(big);
+      out.list.push({ vendor: x.vendor, date: x.date, no: x.no, total: x.total, top: g === 'expense' ? 'bother' : 'b' + g });
+      if (x.kind === 'inv' || x.kind === 'bill') out.inv += x.total;
     });
-    Object.keys(out).forEach(function (k) { if (typeof out[k] === 'number') out[k] = r2(out[k]); });
-    out.inv = r2(out.inv);
-    out.list.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    out.bother = r2(sp.grp.expense - out.bfixed); out.bfixed = r2(out.bfixed); out.total = sp.total; out.inv = r2(out.inv);
+    out.accts = Object.keys(sp.by).filter(function (k) { return !A.isCogs(k) && sp.by[k]; });
+    out.list.sort(function (p, q) { return p.date < q.date ? -1 : p.date > q.date ? 1 : 0; });
     return out;
   }
   function cashFlowData(ws) {
@@ -3055,8 +3055,8 @@
       P.ctx = ctx;
       if (P.el !== ctx.el || !ctx.el.firstChild) { P.el = ctx.el; shell(); }
       if (ctx.sub === 'rates') { location.hash = '#employees'; return; }   // pay rates moved to Team → Employees
-      var sub = { overview: 'overview', past: 'past', products: 'products', pnl: 'pnl' }[ctx.sub] || 'week';
-      if (sub === 'products') { P.sub = sub; flush().then(function () { paint(false); }); return; }
+      var sub = { overview: 'overview', past: 'past', products: 'products', pnl: 'pnl', invoices: 'invoices' }[ctx.sub] || 'week';
+      if (sub === 'products' || sub === 'invoices') { P.sub = sub; flush().then(function () { paint(false); }); return; }
       var first = !P.week;
       if (first) P.week = addDays(sunday(new Date()), -7);   // payroll is usually done for the week that just ended
       if (sub === 'overview' || sub === 'past' || sub === 'pnl') { P.sub = sub; flush().then(loadOverview); return; }

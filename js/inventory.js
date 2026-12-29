@@ -3486,6 +3486,15 @@
     // from Financials → Product sales: open the monthly count (loading the inventory first if this page hasn't been opened)
     enterCount: function () { (I.loaded ? Promise.resolve() : load()).then(function () { monthlyStart(); }); },
     orderQty: function (it, need) { return orderQty(it, need); },
+    // from Financials → Invoices: the scanner's hand-off (loading the inventory first), with done() calling back there
+    scanApi: function (onDone, ctx) {
+      if (!I.ctx && ctx) I.ctx = ctx;
+      return (I.loaded ? Promise.resolve() : load()).then(function () {
+        var api = scanApi(), d0 = api.done;
+        api.done = function () { if (I.el && !I.el.hidden) d0(); if (onDone) onDone(); };
+        return api;
+      });
+    },
     _test: { I: I, catItems: catItems, scanInvoice: function () { scanInvoice(); } }
   };
 })();

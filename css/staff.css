@@ -4162,3 +4162,45 @@ th.num .mc-sort{text-align:right}
 .pl-notes{margin-top:12px}.pl-notes ul{margin:0 0 8px;padding-left:18px;color:#8a5a2b;font-size:.85rem;display:grid;gap:3px}
 @media print{.pl-ctl,.pl-nav,.pl-tools button,.ps-drop{display:none!important}.pl-card{border:0;padding:0}}
 .pl-tog{white-space:nowrap}
+/* Financials → Invoices */
+.iv-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 14px}.iv-sp{flex:1}
+.iv-kpis{margin-bottom:14px}
+.iv-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.iv-filters select,.iv-filters input[type=search]{font:inherit;font-size:.88rem;padding:6px 9px;border:1px solid rgba(42,46,51,.2);border-radius:8px;background:#fff}
+.iv-filters input[type=search]{flex:1;min-width:180px}
+.iv-tbl tbody tr{cursor:pointer}.iv-tbl tbody tr:hover td{background:#fbf8f3}
+.iv-tbl td{vertical-align:middle}
+.iv-tbl td.iv-cb{width:34px;text-align:center}.iv-tbl td.iv-cb input{width:18px;height:18px;accent-color:#3f7d4f;cursor:pointer}
+.iv-tbl td b{font-weight:600;margin-right:8px}
+.iv-tag{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:99px;background:#efe9df;color:#6f6253;vertical-align:1px}
+.iv-tag.iv-inv{background:#e3efe9;color:#2f6b55}.iv-tag.iv-purchase{background:#ece6f3;color:#5e4a86}.iv-tag.iv-auto{background:#e4ecf5;color:#3d5f86}
+.iv-tbl tr.iv-paid td{color:#7a7d81}.iv-tbl tr.iv-paid td b{color:#4a4d51}
+.iv-due.over{color:#b3473d;font-weight:600}
+.iv-tbl td.iv-acc{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.iv-tbl td.iv-pd{font-size:12px;color:#5d7a64}
+.iv-tbl tfoot td{font-weight:600;background:#fbf8f3}
+.iv-none{padding:18px 4px}
+.iv-card .sc-card-b{display:grid;gap:12px}
+.iv-row{display:flex;flex-wrap:wrap;gap:10px}.iv-row>.iv-f{flex:1 1 140px}.iv-row>.iv-f.grow{flex:3 1 220px}
+.iv-f{display:grid;gap:4px;font-size:.85rem}.iv-f>span{color:#6f7276;font-size:.78rem}
+.iv-f input,.iv-f select,.iv-f textarea,.iv-sp-row select,.iv-sp-row input{font:inherit;padding:7px 9px;border:1px solid rgba(42,46,51,.2);border-radius:8px;background:#fff;width:100%;box-sizing:border-box}
+.iv-chk{display:flex;align-items:center;gap:8px;font-size:.9rem;cursor:pointer}.iv-chk input{width:17px;height:17px;accent-color:#b0703f}
+.iv-paidbox{display:grid;gap:8px;padding:10px 12px;border:1px solid #e6dfd3;border-radius:10px;background:#fbf8f3}
+.iv-splits{display:grid;gap:6px}.iv-sp-row{display:grid;grid-template-columns:1fr 110px auto;gap:6px}
+.iv-warn{color:#b3473d}
+.iv-lines select{font:inherit;font-size:12px;padding:4px 6px;border:1px solid rgba(42,46,51,.2);border-radius:6px;max-width:220px}
+.iv-lw{max-height:320px;overflow:auto}.iv-it{color:#6f7276}
+.iv-break ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:3px;font-size:.88rem}.iv-break li{display:flex;justify-content:space-between;gap:10px}
+.iv-break li.iv-btot{border-top:1px solid #e6dfd3;padding-top:4px;font-weight:600}
+.iv-del{color:#b3473d}
+.iv-aplist{display:grid;gap:6px}
+.iv-ap{display:grid;gap:2px;text-align:left;padding:10px 12px;border:1px solid #e6dfd3;border-radius:10px;background:#fff;font:inherit;cursor:pointer}.iv-ap:hover{border-color:#b0703f}
+.iv-ap span{font-size:.82rem;color:#6f7276}.iv-ap.off{opacity:.55}
+.iv-chart{display:grid;gap:6px}.iv-chart h3{margin:8px 0 0;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:#b0703f}
+.iv-acrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.iv-acrow input[type=text]{flex:1;min-width:200px;font:inherit;padding:6px 9px;border:1px solid rgba(42,46,51,.2);border-radius:8px}
+.iv-acrow small{color:#7a7d81;font-size:.75rem}.iv-acrow.off input[type=text]{opacity:.55}
+.iv-choices{display:grid;gap:10px}
+.iv-choice{display:grid;gap:4px;text-align:left;padding:14px 16px;border:1.5px solid #e6dfd3;border-radius:12px;background:#fff;font:inherit;cursor:pointer}
+.iv-choice.on{border-color:#b0703f;background:#fbf6ef}.iv-choice span{font-size:.85rem;color:#6f7276}
+.iv-readsum{font-weight:600}
+.iv-read ul{font-size:.8rem;color:#6f7276;max-height:180px;overflow:auto}

@@ -1190,5 +1190,12 @@
       m.el.classList.add('is-scan');
     });
   }
-  window.EdenInvoiceScan = { open: open, vendors: vendors, bar: bar, handleArg: handleArg, _test: { match: match, guessPer: guessPer, canon: canon, score: score, readSheet: readSheet, review: function (api, inv, links) { A = api; review(inv, links); } } };
+  // Financials → Invoices: read files (no review yet), then review one read invoice into the inventory
+  function readFiles(api, files) {
+    A = api; files = [].slice.call(files || []);
+    var sheet = files.filter(function (f) { return /\.(csv|xlsx|xls)$/i.test(f.name); })[0];
+    return sheet ? readSheet(sheet) : readAI(files);
+  }
+  function reviewRead(api, inv, after) { A = api; return loadLinks().then(function (links) { review(inv, links, { after: after }); }); }
+  window.EdenInvoiceScan = { open: open, readFiles: readFiles, reviewRead: reviewRead, vendors: vendors, bar: bar, handleArg: handleArg, _test: { match: match, guessPer: guessPer, canon: canon, score: score, readSheet: readSheet, review: function (api, inv, links) { A = api; review(inv, links); } } };
 })();

@@ -191,7 +191,7 @@
     var v = (location.hash || '').replace(/^#/, ''), sub = '';
     if (v === 'history') v = 'analytics/history';   // History now lives under Analytics
     // pages in the new menu that are still being built
-    var SOON_OF = { 'financials/invoices': 'invoices' };
+    var SOON_OF = {};
     if (v === 'calendar/schedule') v = 'schedview'; else if (v === 'calendar/timeoff') v = 'timeoff';
     if (SOON_OF[v]) { sub = SOON_OF[v]; v = 'soon'; }
     var menuTab = null;   // #menu/supper and #menu/library open the menu editor on that tab
@@ -199,6 +199,7 @@
     if (v.indexOf('analytics/') === 0) { sub = { history: 'history', logins: 'logins' }[v.slice(10)] || ''; v = 'analytics'; }
     if (v === 'financials/products') { v = 'payroll'; sub = 'products'; }
     else if (v === 'financials/pnl') { v = 'payroll'; sub = 'pnl'; }
+    else if (v === 'financials/invoices') { v = 'payroll'; sub = 'invoices'; }
     else if (v === 'financials') { v = 'payroll'; sub = 'overview'; }   // Financials: the overview, Payroll and Pay rates
     else if (v.indexOf('payroll/') === 0) { sub = { rates: 'rates', overview: 'overview', past: 'past' }[v.slice(8)] || 'week'; v = 'payroll'; }
     else if (v === 'payroll') sub = 'week';
@@ -214,7 +215,7 @@
     var mailArg = '';
     if (v.indexOf('email/') === 0) { mailArg = v.slice(6); v = 'email'; }   // back from connecting a mailbox with Google
     if (!VIEWS[v] || ((v === 'schedule' || v === 'catering') && !isMgr()) || (v === 'menu' && role === 'scheduler') || ((v === 'prep' || v === 'inventory' || v === 'temps') && !canPrep()) || ((v === 'analytics' || v === 'payroll' || v === 'partners') && role !== 'owner') || (v === 'email' && !canMail()) || (v === 'eod' && !isMgr()) || (v === 'promo' && !isMgr()) || (v === 'employees' && !isMgr()) || (v === 'reviews' && !isMgr()) || (v === 'menucosts' && !isMgr()) || (SECT && SECT_OF[v] && SECT[SECT_OF[v]] === false)) { v = 'home'; sub = ''; }
-    var want = v === 'schedview' ? '#calendar/schedule' : v === 'timeoff' ? '#calendar/timeoff' : v === 'soon' ? '#' + Object.keys(SOON_OF).filter(function (k) { return SOON_OF[k] === sub; })[0] : v === 'menu' && menuTab ? '#menu/' + menuTab : v === 'payroll' ? (sub === 'overview' ? '#financials' : sub === 'products' ? '#financials/products' : sub === 'pnl' ? '#financials/pnl' : sub === 'rates' ? '#payroll/rates' : sub === 'past' ? '#payroll/past' : '#payroll') : '#' + v + (sub ? '/' + sub : '');
+    var want = v === 'schedview' ? '#calendar/schedule' : v === 'timeoff' ? '#calendar/timeoff' : v === 'soon' ? '#' + Object.keys(SOON_OF).filter(function (k) { return SOON_OF[k] === sub; })[0] : v === 'menu' && menuTab ? '#menu/' + menuTab : v === 'payroll' ? (sub === 'overview' ? '#financials' : sub === 'products' ? '#financials/products' : sub === 'pnl' ? '#financials/pnl' : sub === 'invoices' ? '#financials/invoices' : sub === 'rates' ? '#payroll/rates' : sub === 'past' ? '#payroll/past' : '#payroll') : '#' + v + (sub ? '/' + sub : '');
     if (want !== location.hash) history.replaceState(null, '', want);
     if (view === 'analytics' && v !== 'analytics' && window.EdenAnalytics) window.EdenAnalytics.hide();
     if (view === 'payroll' && v !== 'payroll' && window.EdenPayroll) window.EdenPayroll.hide();
@@ -231,7 +232,7 @@
     var pg = PAGES[v] || ['', ''];
     if (v === 'soon') pg = SOON_PAGE[sub] ? [SOON_PAGE[sub][0], SOON_PAGE[sub][1]] : pg;
     else if (v === 'menu' && menuTab === 'supper') pg = ['Catering & events', 'Supper Club'];
-    else if (v === 'payroll') pg = sub === 'week' || sub === 'past' ? ['Team', sub === 'past' ? 'Past Payroll' : 'Payroll'] : ['Financials', sub === 'products' ? 'Product Sales' : sub === 'pnl' ? 'Profit and Loss' : 'Overview'];
+    else if (v === 'payroll') pg = sub === 'week' || sub === 'past' ? ['Team', sub === 'past' ? 'Past Payroll' : 'Payroll'] : ['Financials', sub === 'products' ? 'Product Sales' : sub === 'pnl' ? 'Profit and Loss' : sub === 'invoices' ? 'Invoices' : 'Overview'];
     var subName = v === 'payroll' ? '' : v === 'payroll' ? ({ rates: 'Pay rates', week: 'Payroll', past: 'Past payroll', products: 'Product sales' }[sub] || '') : v === 'analytics' && sub === 'history' ? 'History' : v === 'analytics' && sub === 'logins' ? 'Staff logins' : v === 'eod' ? ({ past: 'Past reports', download: 'Download reports' }[sub] || (sub ? 'Report' : '')) : v === 'promo' ? (sub === 'list' ? 'Guest list' : sub ? 'Email' : '') : v === 'employees' && sub === 'permissions' ? 'Permissions' : v === 'inventory' ? ({ food: 'Food', beverages: 'Beverages', dry: 'Dry goods', 'wine-match': 'Wine list ↔ Square' }[sub] || '') : '';
     document.title = v === 'home' ? 'Today · Eden Staff' : (subName ? subName + ' · ' : '') + pg[1] + ' · Eden Staff';
     var crumb = $('sbCrumb'); crumb.innerHTML = '';
