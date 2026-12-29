@@ -888,7 +888,7 @@
     d.tabs.forEach(function (t, i) { var b = document.createElement('button'); b.type = 'button'; b.textContent = t.label || 'Untitled'; b.setAttribute('aria-current', i === ed.tab); b.onclick = function () { ed.tab = i; edRender(); }; side.appendChild(b); });
     var lb = document.createElement('button'); lb.type = 'button'; lb.className = 'ed-side-sup ed-side-lib'; lb.textContent = 'Item library'; lb.setAttribute('aria-current', ed.tab === 'library'); lb.onclick = function () { ed.tab = 'library'; edRender(); }; side.appendChild(lb);
     var sb2 = document.createElement('button'); sb2.type = 'button'; sb2.className = 'ed-side-sup'; sb2.textContent = 'Supper Club'; sb2.setAttribute('aria-current', ed.tab === 'supper'); sb2.onclick = function () { ed.tab = 'supper'; edRender(); }; side.appendChild(sb2);
-    main.appendChild(edSearch());
+    if (ed.tab !== 'library') main.appendChild(edSearch());
     if (!ed.canWrite) { var ro = document.createElement('p'); ro.className = 'ed-readonly'; ro.textContent = 'View only. Your role (' + (ROLE_NAMES[role] || role) + ') can see the menu but not change it.'; main.appendChild(ro); }
     if (ed.tab === 'supper') { edSupper(main); return; }
     if (ed.tab === 'library') { edLibrary(main); return; }
@@ -1182,7 +1182,7 @@
   function libEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function edLibrary(main) {
     main.appendChild(libEl('h2', null, 'Item library'));
-    main.appendChild(libEl('p', 'lib-lead', 'Every item on the menu, with what it still needs. A new item starts as a hidden draft, and it can go on the menu once it has everything. 86 an item to hide it for a while; archive it when it’s gone for good.'));
+    main.appendChild(libEl('p', 'lib-lead', 'Everything on the menu, and what each item still needs. ✕ marks what’s missing; hover it to see what to do.'));
     var body = libEl('div', 'lib-body iv-wrap'); main.appendChild(body);
     body.appendChild(libEl('p', 'lib-loading', 'Checking the website, inventory and Square…'));
     Promise.all([loadInv(), libAbout(), libSquare()]).then(function () { if (ed.tab === 'library' && document.body.contains(body)) libPaint(body); });
@@ -1206,8 +1206,7 @@
     sel.appendChild(new Option('All tabs', 'all')); d.tabs.forEach(function (t, i) { sel.appendChild(new Option(t.label || 'Untitled', String(i))); }); sel.value = LIB.tab;
     sel.onchange = function () { LIB.tab = sel.value; libPaint(body); };
     var bar = libEl('div', 'iv-bar'); var fw = libEl('div', 'iv-findwrap'); fw.appendChild(find); bar.appendChild(fw); bar.appendChild(show); bar.appendChild(sel);
-    bar.appendChild(libEl('span', 'iv-hint', counts.need + ' need work · ' + counts.ready + ' ready · ' + counts.draft + ' draft' + (counts.draft === 1 ? '' : 's')));
-    body.appendChild(bar);
+        body.appendChild(bar);
     var words = edNorm(LIB.q).split(/\s+/).filter(Boolean);
     var hit = function (name) { var n = edNorm(name); return words.every(function (w) { return n.indexOf(w) !== -1; }); };
     var table = libEl('table', 'iv-table lib-table'), scroll = libEl('div', 'sc-scroll iv-scroll lib-scroll');
@@ -1225,7 +1224,7 @@
       order.sort().forEach(function (k) { var tb = secRow(k, bySec[k].length, 6); bySec[k].sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (x) { tb.appendChild(libFresh(x, body)); }); });
       return;
     }
-    headRow([['Item', 'iv-name'], ['Status'], ['Price', 'r'], ['Description', 'lib-ck'], ['About', 'lib-ck'], ['Cost', 'lib-ck'], ['Square', 'lib-ck'], ['', 'lib-actc']]);
+    headRow([['Item', 'iv-name'], ['Status', 'lib-stc'], ['Price', 'r'], ['Desc.', 'lib-ck'], ['About', 'lib-ck'], ['Cost', 'lib-ck'], ['Square', 'lib-ck'], ['', 'lib-actc']]);
     var shown = rows.filter(function (r) {
       if (LIB.tab !== 'all' && String(r.ti) !== LIB.tab) return false;
       if (!hit(r.it.name)) return false;
@@ -1243,43 +1242,56 @@
       libRow(r, body, tb);
     });
   }
+  function libPriceText(it) { return isWine(it) ? [it.glass ? '$' + it.glass + ' gl' : '', it.bottle ? '$' + it.bottle : ''].filter(Boolean).join(' · ') : (it.price ? (/^\d/.test(it.price) ? '$' : '') + it.price : ''); }
+  function libMark(td, c, n) {   // one ✓ / ✕ cell
+    td.className = 'lib-ck ' + (!c ? 'lib-na' : c[1] === true ? 'lib-ok' : c[1] === false ? 'lib-no' : 'lib-na');
+    td.textContent = !c ? '' : c[1] === true ? '✓' : c[1] === false ? '✕' : '?';
+    td.title = !c ? 'Not needed for this item' : c[1] === true ? n + ': done' : c[2];
+  }
   function libRow(r, body, tb) {
-    var it = r.it, key = r.ti + ':' + r.gi + ':' + it.name, tr = libEl('tr', 'iv-row lib-row st-' + r.st);
+    var it = r.it, key = r.ti + ':' + r.gi + ':' + it.name, tr = libEl('tr', 'iv-row lib-row st-' + r.st), open = !!LIB.open[key];
+    if (open) tr.classList.add('is-open');
     var nm = libEl('td', 'iv-name'); var nb = libEl('button', 'iv-namebtn', it.name); nb.type = 'button'; nb.title = 'Open in the menu editor';
-    nb.onclick = function () { edJump({ ti: r.ti, gi: r.gi, ii: r.ii }); }; nm.appendChild(nb);
-    var miss = r.checks.filter(function (c) { return c[1] === false; });
-    if (miss.length) nm.appendChild(libEl('small', 'lib-miss', miss.map(function (c) { return c[2]; }).join('. ') + '.'));
-    tr.appendChild(nm);
-    var st = libEl('td'); st.appendChild(libEl('span', 'lib-st', LIB_ST[r.st])); tr.appendChild(st);
-    var price = isWine(it) ? [it.glass ? '$' + it.glass + ' gl' : '', it.bottle ? '$' + it.bottle : ''].filter(Boolean).join(' · ') : (it.price ? (/^\d/.test(it.price) ? '$' : '') + it.price : '');
-    tr.appendChild(libEl('td', 'r' + (price ? '' : ' lib-no'), price || '✕'));
-    var by = {}; r.checks.forEach(function (c) { by[c[0]] = c; });
-    ['Description', 'About page', 'Cost', 'Square'].forEach(function (n) {
-      var c = by[n], td = libEl('td', 'lib-ck ' + (!c ? 'lib-na' : c[1] === true ? 'lib-ok' : c[1] === false ? 'lib-no' : 'lib-na'), !c ? '—' : c[1] === true ? '✓' : c[1] === false ? '✕' : '?');
-      td.title = !c ? 'Not needed for this item' : c[1] === true ? n + ': done' : c[2]; tr.appendChild(td);
-    });
+    nb.onclick = function () { edJump({ ti: r.ti, gi: r.gi, ii: r.ii }); }; nm.appendChild(nb); tr.appendChild(nm);
+    var st = libEl('td', 'lib-stc'); var sp = libEl('span', 'lib-st', LIB_ST[r.st]); st.appendChild(sp); tr.appendChild(st);
+    var ptd = libEl('td', 'r lib-price'); tr.appendChild(ptd);
+    var cells = {};
+    ['Description', 'About page', 'Cost', 'Square'].forEach(function (n) { cells[n] = libEl('td'); tr.appendChild(cells[n]); });
     var ac = libEl('td', 'lib-actc'), acts = libEl('div', 'lib-acts');
-    acts.appendChild(btn(LIB.open[key] ? 'Done' : 'Edit', 'Edit ' + it.name, function () { if (LIB.open[key]) delete LIB.open[key]; else LIB.open[key] = 1; libPaint(body); }));
-    var ready = libReady(r.checks);
-    if (r.st === 'draft') { var pub = btn('Put on the menu', 'Put ' + it.name + ' on the menu', function () { delete it.draft; delete it.hidden; markDirty(); libPaint(body); }); if (!ready) { pub.disabled = true; pub.title = 'Fill in what’s missing first'; } acts.appendChild(pub); }
-    else if (r.st === 'on') acts.appendChild(btn('86', '86 ' + it.name + ' (hide it on the website)', function () { it.hidden = true; markDirty(); libPaint(body); }));
-    else if (r.st === '86') acts.appendChild(btn('Back on', 'Put ' + it.name + ' back on the menu', function () { delete it.hidden; markDirty(); libPaint(body); }));
-    if (r.st === 'archived') acts.appendChild(btn('Restore', 'Restore ' + it.name + ' as a draft', function () { delete it.archived; it.hidden = true; it.draft = true; markDirty(); libPaint(body); }));
-    else acts.appendChild(btn('Archive', 'Archive ' + it.name + ' (gone for good, kept for history)', function () { it.archived = true; it.hidden = true; delete it.draft; markDirty(); libPaint(body); }));
+    function tbtn(text, label, fn) { var b = btn(text, label, fn); b.className = 'lib-tbtn'; return b; }
+    acts.appendChild(tbtn(open ? 'Done' : 'Edit', (open ? 'Close ' : 'Edit ') + it.name, function () { if (LIB.open[key]) delete LIB.open[key]; else LIB.open[key] = 1; libPaint(body); }));
+    var pub = null;
+    if (r.st === 'draft') { pub = tbtn('Put on the menu', 'Put ' + it.name + ' on the menu', function () { delete it.draft; delete it.hidden; markDirty(); libPaint(body); }); acts.appendChild(pub); }
+    else if (r.st === 'on') acts.appendChild(tbtn('86', '86 ' + it.name + ' (hide it on the website)', function () { it.hidden = true; markDirty(); libPaint(body); }));
+    else if (r.st === '86') acts.appendChild(tbtn('Back on', 'Put ' + it.name + ' back on the menu', function () { delete it.hidden; markDirty(); libPaint(body); }));
+    if (r.st === 'archived') acts.appendChild(tbtn('Restore', 'Restore ' + it.name + ' as a draft', function () { delete it.archived; it.hidden = true; it.draft = true; markDirty(); libPaint(body); }));
+    else acts.appendChild(tbtn('Archive', 'Archive ' + it.name + ' (gone for good, kept for history)', function () { it.archived = true; it.hidden = true; delete it.draft; markDirty(); libPaint(body); }));
     ac.appendChild(acts); tr.appendChild(ac);
+    // fill the marks now, and again whenever a field below changes, so a ✕ turns to ✓ as you type
+    function upd() {
+      r.checks = libChecks(it, r.t, r.g);
+      var by = {}; r.checks.forEach(function (c) { by[c[0]] = c; });
+      var p = libPriceText(it); ptd.textContent = p || '✕'; ptd.className = 'r lib-price' + (p ? '' : ' lib-no'); ptd.title = p ? '' : 'Add a price';
+      Object.keys(cells).forEach(function (n) { libMark(cells[n], by[n], n); });
+      if (pub) { var ok = libReady(r.checks); pub.disabled = !ok || !ed.canWrite; pub.title = ok ? '' : 'Fill in what’s missing first'; }
+    }
+    upd();
     tb.appendChild(tr);
-    if (LIB.open[key]) {   // fill-in row under the item: description, price, dryness
+    if (open) {   // the edit strip under the item: what guests see on the left, the inventory on the right
       var fr = libEl('tr', 'lib-fillrow'), fd = document.createElement('td'); fd.colSpan = 8;
       var fx = libEl('div', 'lib-fill');
-      var da = area('Description', it.desc, function (v) { it.desc = v; }); da.classList.add('lib-wide'); fx.appendChild(da);
+      var live = function (fn) { return function (v) { fn(v); upd(); }; };
+      var da = area('Description', it.desc, live(function (v) { it.desc = v; })); da.classList.add('lib-wide'); fx.appendChild(da);
       if (isWine(it)) {
-        fx.appendChild(field('Glass price', it.glass, function (v) { it.glass = v; }));
-        fx.appendChild(field('Bottle price', it.bottle, function (v) { it.bottle = v; it.price = v; }));
-        var dl = libEl('label', 'ed-field'); dl.appendChild(libEl('span', null, 'Dryness (shown on the website)'));
+        fx.appendChild(field('Glass price', it.glass, live(function (v) { it.glass = v; })));
+        fx.appendChild(field('Bottle price', it.bottle, live(function (v) { it.bottle = v; it.price = v; })));
+        var dl = libEl('label', 'ed-field'); dl.appendChild(libEl('span', null, 'Dryness'));
         var ds = libEl('select', 'iv-vsel'); ['', 'Zero dosage', 'Extra brut', 'Brut', 'Dry', 'Off-dry', 'Semi-dry', 'Sweet'].forEach(function (v) { ds.appendChild(new Option(v || (/sparkling/i.test(r.g.title) ? 'From the name' : 'Not shown'), v)); });
         ds.value = it.dry || ''; ds.disabled = !ed.canWrite; ds.onchange = function () { if (ds.value) it.dry = ds.value; else delete it.dry; markDirty(); };
         dl.appendChild(ds); fx.appendChild(dl);
-      } else fx.appendChild(field('Price', it.price, function (v) { it.price = v; }));
+      } else fx.appendChild(field('Price', it.price, live(function (v) { it.price = v; })));
+      var miss = r.checks.filter(function (c) { return c[1] === false && c[0] !== 'Price' && c[0] !== 'Description'; });
+      if (miss.length) { var ml = libEl('ul', 'lib-todo'); miss.forEach(function (c) { ml.appendChild(libEl('li', null, c[0] + ': ' + c[2])); }); fx.appendChild(ml); }
       var both = libEl('div', 'lib-fillwrap'); both.appendChild(fx); both.appendChild(libInvPanel(r, body));
       fd.appendChild(both); fr.appendChild(fd); tb.appendChild(fr);
     }

@@ -149,3 +149,27 @@ td.lib-na{color:var(--stone,#9a958c)}
 .lib-o b{font-weight:500}
 .lib-o.hi b{color:#b2452a}.lib-o.ok b{color:#2f6b3a}.lib-o.lo b{color:#2f6b3a}
 .lib-o.tgt{color:var(--stone,#6b655c);font-size:.82rem}
+
+/* streamlined library rows */
+.iv-table.lib-table td{padding-top:9px;padding-bottom:9px}
+.lib-table .iv-namebtn{font-size:.95rem;line-height:1.35}
+.lib-row.is-open td{background:#faf8f4;border-bottom-color:transparent}
+.lib-stc{width:110px}
+.lib-st{border:0!important;padding:0;font-size:.8rem;letter-spacing:0;text-transform:none;display:inline-flex;align-items:center;gap:6px}
+.lib-st::before{content:"";width:7px;height:7px;border-radius:50%;background:#b9b3a8;flex:none}
+.st-on .lib-st{color:var(--ink)}.st-on .lib-st::before{background:#4f9a5d}
+.st-draft .lib-st::before{background:var(--ember)}
+.st-86 .lib-st::before{background:#c98a2c}
+.lib-price{white-space:nowrap;font-variant-numeric:tabular-nums}
+td.lib-ck{font-size:1rem}
+td.lib-ok{color:#4f9a5d}
+td.lib-no{color:#c0492b}
+.lib-tbtn{background:none;border:0;padding:4px 6px;font:inherit;font-size:.82rem;color:var(--stone,#6b655c);cursor:pointer;border-radius:4px}
+.lib-tbtn:hover{color:var(--ink);background:rgba(0,0,0,.05)}
+.lib-tbtn:first-child{color:var(--ember);font-weight:500}
+.lib-tbtn:disabled{opacity:.4;cursor:default;background:none}
+.lib-acts{gap:2px}
+.lib-row .lib-acts .lib-tbtn:not(:first-child){opacity:0;transition:opacity .12s}
+.lib-row:hover .lib-acts .lib-tbtn:not(:first-child),.lib-row:focus-within .lib-acts .lib-tbtn:not(:first-child),.lib-row.is-open .lib-acts .lib-tbtn:not(:first-child){opacity:1}
+@media (hover:none){.lib-row .lib-acts .lib-tbtn:not(:first-child){opacity:1}}
+.lib-todo{grid-column:1/-1;margin:0;padding:8px 0 0 18px;font-size:.82rem;color:#9a3a22;line-height:1.5}
