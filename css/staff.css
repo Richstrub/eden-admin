@@ -4054,3 +4054,16 @@ body.rp-open{overflow:hidden}
 .ep-chks{display:flex;gap:18px;flex-wrap:wrap;padding-top:4px}
 .ep-chk{display:inline-flex;align-items:center;gap:6px;font-size:.9rem;cursor:pointer}
 .ep-extras{margin-top:28px}
+/* Payroll: vacation week */
+.pr-vac{margin:18px 0;border:1px solid var(--line);background:#fff;padding:14px 18px}
+.pr-vac.on{border-color:var(--ember)}
+.pr-vachead{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:center;cursor:pointer}
+.pr-vachead input{width:18px;height:18px;accent-color:var(--ember)}
+.pr-vachead b{font-family:var(--serif);font-weight:500;font-size:1.15rem}
+.pr-vachead span{grid-column:2;font-size:.85rem;color:var(--stone,#6b655c)}
+.pr-vaclist{margin-top:12px}
+.pr-vactable tr.off td,.pr-vactable tr.off th{opacity:.5}
+.pr-vactable .pr-h{width:70px}
+.pr-vacsince{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:.88rem;margin-bottom:6px}
+.pr-vacsince input{font:inherit;padding:5px 8px;border:1px solid var(--line)}
+.pr-vacsince small{color:var(--stone,#8a857c)}

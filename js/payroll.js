@@ -168,7 +168,7 @@
     return null;
   }
   function labor(c) {
-    var S = weekSales(), wages = r2(c.T.wages + c.T.sickPay + c.T.holPay), cost = r2(wages + c.T.comm);
+    var S = weekSales(), wages = r2(c.T.wages + c.T.sickPay + c.T.holPay + c.T.vacPay), cost = r2(wages + c.T.comm);
     return { sales: S, wages: wages, comm: c.T.comm, cost: cost, pct: S && S.net ? cost / S.net : null };
   }
   // what the Financials overview reads for each week (kept with the week whenever it saves)
@@ -262,7 +262,7 @@
       var cls = posClass(L.info), main = L.regBy ? L.regBy.main + L.otPayBy.main : L.mainPay, kit = L.regBy ? L.regBy.kit + L.otPayBy.kit : L.kitPay, nt = L.regBy ? L.regBy.nt + L.otPayBy.nt : L.ntPay;
       var me = { mgmt: 0, boh: 0, foh: 0 };
       me[L.info.tip_eligible ? 'foh' : cls] += main || 0; me.boh += kit || 0; me.mgmt += nt || 0;
-      me[cls] += (L.salary || 0) + (L.sickPay || 0) + (L.holPay || 0);
+      me[cls] += (L.salary || 0) + (L.sickPay || 0) + (L.holPay || 0) + (L.vacPay || 0);
       Object.keys(me).forEach(function (k) { me[k] = r2(me[k]); wb[k] += me[k]; });
       if (me.mgmt || me.boh || me.foh) people[L.id] = { name: L.info.name || (L.e && L.e.name) || 'Former employee', position: L.info.position || '', pool: !!L.info.tip_eligible, mgmt: me.mgmt, boh: me.boh, foh: me.foh };
     });
@@ -450,7 +450,7 @@
       if (!info.tip_eligible) { days = days.map(function (x, i) { return r2(x + ndays[i]); }); ndays = [0, 0, 0, 0, 0, 0, 0]; }   // only matters for tip-pool staff
       var main = sum(days), kit = sum(kdays), nt = sum(ndays), total = r2(main + kit + nt);
       var L = { id: e.id, e: e, info: info, days: days, kdays: kdays, ndays: ndays, main: main, kit: kit, nt: nt, ntPay: 0, total: total, reg: 0, ot: 0, regPay: 0, otPay: 0, salary: 0, mainPay: 0, kitPay: 0,
-        sick: r2(r.sick), hol: r2(r.hol), sickPay: 0, holPay: 0, comm: r2(r.comm), tipsCash: 0, tipsCard: 0, tips: 0, tipDays: [0, 0, 0, 0, 0, 0, 0], adj: r2(r.adj), adjNote: r.adj_note || '', warn: '' };
+        sick: r2(r.sick), hol: r2(r.hol), vac: r2(r.vac), sickPay: 0, holPay: 0, vacPay: 0, comm: r2(r.comm), tipsCash: 0, tipsCard: 0, tips: 0, tipDays: [0, 0, 0, 0, 0, 0, 0], adj: r2(r.adj), adjNote: r.adj_note || '', warn: '' };
       var rate = info.rate == null ? 0 : +info.rate, krate = info.kitchen_rate == null ? rate : +info.kitchen_rate;
       if (info.pay_type === 'salary') {
         L.reg = total; L.salary = r2(info.weekly_salary);
@@ -467,7 +467,8 @@
         L.regBy = { main: r2((main - L.otBy.main) * rate), nt: r2((nt - L.otBy.nt) * rate), kit: r2((kit - L.otBy.kit) * krate) };
         L.otPayBy = { main: r2(L.otBy.main * rate * OT_RATE), nt: r2(L.otBy.nt * rate * OT_RATE), kit: r2(L.otBy.kit * krate * OT_RATE) };
         L.regPay = r2(L.regBy.main + L.regBy.nt + L.regBy.kit); L.otPay = r2(L.otPayBy.main + L.otPayBy.nt + L.otPayBy.kit);
-        L.sickPay = r2(L.sick * rate); L.holPay = r2(L.hol * rate);
+        L.sickPay = r2(L.sick * rate); L.holPay = r2(L.hol * rate); L.vacPay = r2(L.vac * rate);
+        if (L.vac && info.rate == null) L.warn = 'No hourly rate set for vacation pay';
         if (info.rate == null && main && !info.commission) L.warn = 'No hourly rate set';
         if (kit && info.kitchen_rate == null) L.warn = 'No kitchen rate set';
       }
@@ -484,12 +485,12 @@
         pooled.forEach(function (L, j) { L.tipsCash = r2(L.tipsCash + cs[j]); L.tipsCard = r2(L.tipsCard + cd[j]); L.tipDays[i] = r2(cs[j] + cd[j]); });
       }
     }
-    var T = { total: 0, main: 0, kit: 0, reg: 0, ot: 0, regPay: 0, otPay: 0, salary: 0, sick: 0, hol: 0, sickPay: 0, holPay: 0, comm: 0, tipsCash: 0, tipsCard: 0, tips: 0, adj: 0, gross: 0, wages: 0, days: [0, 0, 0, 0, 0, 0, 0] };
+    var T = { total: 0, main: 0, kit: 0, reg: 0, ot: 0, regPay: 0, otPay: 0, salary: 0, sick: 0, hol: 0, vac: 0, sickPay: 0, holPay: 0, vacPay: 0, comm: 0, tipsCash: 0, tipsCard: 0, tips: 0, adj: 0, gross: 0, wages: 0, days: [0, 0, 0, 0, 0, 0, 0] };
     lines.forEach(function (L) {
       L.tips = r2(L.tipsCash + L.tipsCard);
       L.wages = r2(L.regPay + L.otPay + L.salary);
-      L.gross = r2(L.wages + L.sickPay + L.holPay + L.comm + L.tips + L.adj);
-      ['total', 'main', 'kit', 'reg', 'ot', 'regPay', 'otPay', 'salary', 'sick', 'hol', 'sickPay', 'holPay', 'comm', 'tipsCash', 'tipsCard', 'tips', 'adj', 'gross', 'wages'].forEach(function (k) { T[k] = r2(T[k] + L[k]); });
+      L.gross = r2(L.wages + L.sickPay + L.holPay + L.vacPay + L.comm + L.tips + L.adj);
+      ['total', 'main', 'kit', 'reg', 'ot', 'regPay', 'otPay', 'salary', 'sick', 'hol', 'vac', 'sickPay', 'holPay', 'vacPay', 'comm', 'tipsCash', 'tipsCard', 'tips', 'adj', 'gross', 'wages'].forEach(function (k) { T[k] = r2(T[k] + L[k]); });
       L.days.forEach(function (x, i) { T.days[i] = r2(T.days[i] + x + L.kdays[i] + L.ndays[i]); });
     });
     var pool = sum(D.map(function (d) { return d.pool; }));
@@ -676,6 +677,8 @@
     }
     // step 2: tips by day
     el.appendChild(tipsTable(ro));
+    // vacation pay, when this week is a vacation week
+    el.appendChild(vacPanel(ro));
 
     // payroll detail: how each person's pay is worked out
     var openD = false; try { openD = localStorage.getItem('eden-pay-detail') === '1'; } catch (x) {}
@@ -728,7 +731,7 @@
         inp.addEventListener('input', function () { r[k] = numIn(inp.value); refresh(); saveSoon(); });
         return h('label', { cls: 'pr-mini' }, [h('span', { text: label }), inp]);
       };
-      if (info.pay_type !== 'salary') { extra.appendChild(small('sick', 'Sick h', '–')); extra.appendChild(small('hol', 'Holiday h', '–')); }
+      if (info.pay_type !== 'salary') { extra.appendChild(small('sick', 'Sick h', '–')); extra.appendChild(small('hol', 'Holiday h', '–')); if (vacOn() || r.vac) extra.appendChild(small('vac', 'Vacation h', '–')); }
       if (info.commission || r.comm) extra.appendChild(small('comm', 'Commission $', '0.00', true));
       tr.appendChild(extra);
       var adj = h('input', { type: 'text', inputmode: 'decimal', cls: 'pr-money', value: r.adj ? r2(r.adj).toFixed(2) : '', placeholder: '0.00', disabled: ro, 'aria-label': (info.name || e.name) + ' adjustment in dollars' });
@@ -799,6 +802,81 @@
     ]));
     el.appendChild(h('p', { cls: 'pr-fine', text: 'Tips: each day’s pool is that day’s cash tips plus credit card tips less the 2.75% card processing fee, divided by the hours tip-pool staff worked that day, so a day’s tips go only to the people who worked that day. Each person’s share shows under their hours for the day. Kitchen hours aren’t in the tip pool. Overtime is hours over 40 in the Sunday–Saturday week at 1.5×; for someone paid more than one rate, at 1.5× the rate of the job they were working after their 40th hour. Salaried staff are shown at their weekly salary. These are gross amounts before taxes and deductions.' }));
     refresh();
+  }
+  /* ---------- Vacation pay ----------
+     Tick "This is a vacation week" and choose who's paid. Cooks get 40 hours; servers and bartenders get the average
+     hours they worked per week since the last vacation week (weeks they worked); salaried people get their normal
+     salary. The hours land in each person's Vacation h (paid at their hourly rate) and on the payroll company sheet
+     in the VACATION column. Saved in the week as rows._vac = { on, people: { id: { inc, how, hours } } }. */
+  function vacOn() { return !!(P.row && P.row.rows && P.row.rows._vac && P.row.rows._vac.on); }
+  function vacHow(e, info) {
+    if (info.pay_type === 'salary') return 'salary';
+    if (/cook|chef|line|prep|kitchen|dish|sous|pastry|grill|saute|sauté/i.test(info.position || e.position || '') || (info.kitchen_rate != null && !info.tip_eligible)) return 'cook';
+    return 'avg';
+  }
+  function vacHistory() {   // payroll weeks before this one (a year back), for the averages
+    var wk = iso(P.week);
+    if (P.vacHist && P.vacHist.wk === wk) return P.vacHist.p;
+    var p = sb().from('payroll_weeks').select('week_start,rows').lt('week_start', wk).gte('week_start', iso(addDays(P.week, -400))).order('week_start').then(function (r) { return r.error ? null : r.data || []; }, function () { return null; });
+    P.vacHist = { wk: wk, p: p };
+    return p;
+  }
+  function vacAverages(weeks, since) {   // since: average from this week on (else: after the last saved vacation week)
+    var last = null;
+    weeks.forEach(function (w) { if (w.rows && w.rows._vac && w.rows._vac.on) last = w.week_start; });
+    if (since) { var sw = iso(sunday(new Date(since + 'T12:00:00'))); weeks = weeks.filter(function (w) { return w.week_start >= sw; }); last = null; }
+    var span = weeks.filter(function (w) { return !last || w.week_start > last; }), out = {};
+    span.forEach(function (w) {
+      Object.keys(w.rows || {}).forEach(function (id) {
+        if (id.charAt(0) === '_') return; var r = w.rows[id] || {};
+        var t = sum(r.hours) + sum(r.khours) + sum(r.nhours); if (!(t > 0)) return;
+        var o = out[id] || (out[id] = { total: 0, n: 0 }); o.total += t; o.n++;
+      });
+    });
+    Object.keys(out).forEach(function (id) { out[id].hours = Math.round(out[id].total / out[id].n * 100) / 100; });
+    return { last: last, from: span.length ? span[0].week_start : null, weeks: span.length, avg: out };
+  }
+  function vacPanel(ro) {
+    var V = P.row.rows._vac, box = h('section', { cls: 'pr-vac' + (vacOn() ? ' on' : '') });
+    var tog = h('input', { type: 'checkbox', disabled: ro }); tog.checked = vacOn();
+    box.appendChild(h('label', { cls: 'pr-vachead' }, [tog, h('b', { text: 'This is a vacation week' }), h('span', { text: 'Choose who’s paid vacation. Cooks get 40 hours, servers and bartenders the average hours they worked per week since the last vacation, salaried staff their normal salary.' })]));
+    tog.addEventListener('change', function () {
+      if (tog.checked) { P.row.rows._vac = Object.assign({ people: {} }, P.row.rows._vac || {}, { on: true }); }
+      else if (P.row.rows._vac) { P.row.rows._vac.on = false; empIds().forEach(function (id) { var r = P.row.rows[id]; if (r && r.vacAuto) { r.vac = null; delete r.vacAuto; } }); }
+      saveSoon(); paint(false);
+    });
+    if (!vacOn()) return box;
+    var list = h('div', { cls: 'pr-vaclist' }, [h('p', { cls: 'an-sub', text: 'Working out the averages…' })]);
+    box.appendChild(list);
+    vacHistory().then(function (weeks) {
+      var A = weeks ? vacAverages(weeks, V.since) : null, people = V.people = V.people || {};
+      list.innerHTML = '';
+      var sinceIn = h('input', { type: 'date', value: V.since || '', disabled: ro, 'aria-label': 'Average hours from this date' });
+      sinceIn.addEventListener('change', function () { V.since = sinceIn.value || null; Object.keys(V.people || {}).forEach(function (id) { if (V.people[id].how === 'avg') V.people[id].hours = null; }); saveSoon(); paint(false); });
+      list.appendChild(h('label', { cls: 'pr-vacsince' }, [h('span', { text: 'Average hours worked from' }), sinceIn, h('small', { text: V.since ? '' : 'Leave empty to start after the last vacation week saved here.' })]));
+      list.appendChild(h('p', { cls: 'pr-fine', text: V.since && A ? 'Averages from ' + A.weeks + ' payroll week' + (A.weeks === 1 ? '' : 's') + ' since ' + wkLabel(iso(sunday(new Date(V.since + 'T12:00:00')))) + ', counting the weeks each person worked.' : !A ? 'Couldn’t read past payroll weeks, so the averages are missing. Type the hours in.' : A.last ? 'Averages from ' + A.weeks + ' payroll week' + (A.weeks === 1 ? '' : 's') + ' since the last vacation week (' + wkLabel(A.last) + '), counting the weeks each person worked.' : 'No earlier vacation week is saved, so the averages use the last ' + A.weeks + ' payroll weeks, counting the weeks each person worked.' }));
+      var tb = h('tbody');
+      shownEmps().filter(onStaff).forEach(function (e) {
+        var info = empInfo(e.id), r = rowFor(e.id), how = vacHow(e, info);
+        var pp = people[e.id] || (people[e.id] = { inc: true, how: how });
+        var avg = A && A.avg[e.id], auto = how === 'cook' ? 40 : how === 'avg' ? (avg ? avg.hours : 0) : null;
+        if (pp.hours == null && auto != null) pp.hours = auto;
+        var apply = function () { if (pp.inc && pp.how !== 'salary') { r.vac = +pp.hours || null; r.vacAuto = true; } else if (r.vacAuto) { r.vac = null; delete r.vacAuto; } };
+        apply();
+        var inc = h('input', { type: 'checkbox', disabled: ro, 'aria-label': 'Pay ' + (info.name || e.name) + ' vacation' }); inc.checked = !!pp.inc;
+        var hrsIn = h('input', { type: 'text', inputmode: 'decimal', cls: 'pr-h', value: pp.how === 'salary' ? '' : (pp.hours == null ? '' : String(pp.hours)), disabled: ro || pp.how === 'salary', placeholder: pp.how === 'salary' ? '—' : '0', 'aria-label': (info.name || e.name) + ' vacation hours' });
+        var payTd = h('td', { cls: 'pr-num' });
+        var paint1 = function () { var rate = +info.rate || 0; payTd.textContent = !pp.inc ? '' : pp.how === 'salary' ? (info.weekly_salary != null ? money(info.weekly_salary) + ' salary' : 'Salary') : money(r2((+pp.hours || 0) * rate)); };
+        inc.addEventListener('change', function () { pp.inc = inc.checked; apply(); paint1(); refresh(); saveSoon(); });
+        hrsIn.addEventListener('input', function () { pp.hours = numIn(hrsIn.value); apply(); paint1(); refresh(); saveSoon(); });
+        var basis = how === 'cook' ? 'Cook: 40 hours' : how === 'salary' ? 'Salaried: normal salary' : avg ? 'Average ' + hrs(avg.hours) + ' h a week (' + avg.n + ' week' + (avg.n === 1 ? '' : 's') + ' worked)' : 'No hours worked since the last vacation';
+        paint1();
+        tb.appendChild(h('tr', { cls: pp.inc ? '' : 'off' }, [h('td', { cls: 'pr-c' }, inc), h('th', { scope: 'row', cls: 'pr-name' }, [h('b', { text: info.name || e.name }), h('small', { text: info.position || '' })]), h('td', { text: basis }), h('td', null, hrsIn), h('td', { cls: 'pr-num', text: info.pay_type === 'salary' ? '' : info.rate != null ? money(info.rate) : 'No rate' }), payTd]));
+      });
+      list.appendChild(h('div', { cls: 'pr-scroll' }, h('table', { cls: 'pr-table pr-vactable' }, [h('thead', null, h('tr', null, ['Paid', 'Employee', 'How it’s worked out', 'Vacation hours', 'Rate', 'Vacation pay'].map(function (t, i) { return h('th', { scope: 'col', cls: i === 0 ? 'pr-c' : i >= 4 ? 'pr-num' : '', text: t }); }))), tb])));
+      refresh(); saveSoon();
+    });
+    return box;
   }
   function dayInput(arr, i, label, ro, title) {
     var inp = h('input', { type: 'text', inputmode: 'decimal', cls: 'pr-h', value: arr[i] == null ? '' : String(arr[i]), placeholder: '–', disabled: ro, 'aria-label': label, title: title });
@@ -1301,7 +1379,7 @@
     var people = c.lines.filter(function (L) { return L.gross || L.total; }).sort(function (a, b) { return b.gross - a.gross; });
     if (people.length) box.appendChild(hbars({ title: 'Pay by person', series: [{ label: 'Wages', color: PAY }, { label: 'Tips', color: SAND }, { label: 'Sick, holiday, commission & adjustments', color: GREY }],
       sub: money(c.T.gross) + ' gross pay · ' + money(c.T.wages) + ' wages · ' + money(c.T.tips) + ' tips',
-      rows: people.map(function (L) { var other = r2(L.sickPay + L.holPay + L.comm + L.adj); return { label: L.info.name || L.e.name, parts: [L.wages, L.tips, other],
+      rows: people.map(function (L) { var other = r2(L.sickPay + L.holPay + (L.vacPay || 0) + L.comm + L.adj); return { label: L.info.name || L.e.name, parts: [L.wages, L.tips, other],
         tip: '<b>' + (L.info.name || L.e.name) + '</b>' + tipRow(PAY, 'Wages', money(L.wages)) + (L.tips ? tipRow(SAND, 'Tips', money(L.tips)) : '') + (other ? tipRow(GREY, 'Other', money(other)) : '') + '<span>' + hrs(L.total) + ' hours · gross ' + money(L.gross) + '</span>' }; }) }));
     return box;
   }
@@ -1979,7 +2057,7 @@
     var x2 = function (a, b) { return hrs(a) + ' h × ' + money(b); };
     box.appendChild(h('h3', { text: 'Payroll detail · week of ' + weekLabel(P.week) }));
     var grid = h('div', { cls: 'pr-dgrid' });
-    c.lines.filter(function (L) { return L.total || L.gross || L.sick || L.hol; }).forEach(function (L) {
+    c.lines.filter(function (L) { return L.total || L.gross || L.sick || L.hol || L.vac; }).forEach(function (L) {
       var i = L.info, rate = i.rate == null ? 0 : +i.rate, rows = [];
       var add = function (label, how, amt, cls) { rows.push(h('tr', { cls: cls || null }, [h('td', { text: label }), h('td', { cls: 'pr-how', text: how || '' }), h('td', { cls: 'pr-num', text: amt == null ? '' : money(amt) })])); };
       if (i.pay_type === 'salary') add('Salary', 'weekly', L.salary);
@@ -1994,8 +2072,9 @@
         if (ob.kit) add('Overtime, kitchen', hrs(ob.kit) + ' h over 40 × ' + money(r2(kr * OT_RATE)) + ' (' + money(kr) + ' × 1.5)', opb.kit);
         if (L.sick) add('Sick', x2(L.sick, rate), L.sickPay);
         if (L.hol) add('Holiday', x2(L.hol, rate), L.holPay);
+        if (L.vac) add('Vacation', x2(L.vac, rate), L.vacPay);
       }
-      add('Wages', '', r2(L.wages + L.sickPay + L.holPay), 'pr-sub');
+      add('Wages', '', r2(L.wages + L.sickPay + L.holPay + L.vacPay), 'pr-sub');
       if (L.comm) add('Commission', '', L.comm);
       if (L.tips) {
         L.tipDays.forEach(function (t, d) { if (t) add('Tips · ' + DAYS[d], x2(L.days[d], c.tipHrs[d] ? c.D[d].pool / c.tipHrs[d] : 0) + '/h of ' + money(c.D[d].pool), t, 'pr-tipln'); });
@@ -2012,7 +2091,7 @@
     });
     box.appendChild(grid);
     var T = c.T;
-    box.appendChild(h('p', { cls: 'pr-dtot', text: 'Week: ' + money(T.wages + T.sickPay + T.holPay) + ' wages + ' + money(T.comm) + ' commission + ' + money(T.tips) + ' tips (' + money(T.tipsCard) + ' card, ' + money(T.tipsCash) + ' cash) + ' + money(T.adj) + ' adjustments = ' + money(T.gross) + ' gross. Tip pool after the 2.75% card fee: ' + money(c.pool) + '.' }));
+    box.appendChild(h('p', { cls: 'pr-dtot', text: 'Week: ' + money(T.wages + T.sickPay + T.holPay + T.vacPay) + ' wages + ' + money(T.comm) + ' commission + ' + money(T.tips) + ' tips (' + money(T.tipsCard) + ' card, ' + money(T.tipsCash) + ' cash) + ' + money(T.adj) + ' adjustments = ' + money(T.gross) + ' gross. Tip pool after the 2.75% card fee: ' + money(c.pool) + '.' }));
   }
   function arrowKeys(ev, inp) {
     if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp' && ev.key !== 'Enter') return;
@@ -2042,7 +2121,7 @@
       c.T.days.forEach(function (v, i) { T.days[i].textContent = hrs(v); });
       T.total.textContent = hrs(c.T.total); T.reg.textContent = hrs(c.T.reg); T.ot.textContent = hrs(c.T.ot);
       T.wages.textContent = money(c.T.wages); T.tips.textContent = money(c.T.tips);
-      T.extra.textContent = [c.T.sick ? hrs(c.T.sick) + ' sick h' : '', c.T.hol ? hrs(c.T.hol) + ' holiday h' : '', c.T.comm ? money(c.T.comm) + ' commission' : ''].filter(Boolean).join(' · ');
+      T.extra.textContent = [c.T.sick ? hrs(c.T.sick) + ' sick h' : '', c.T.hol ? hrs(c.T.hol) + ' holiday h' : '', c.T.vac ? hrs(c.T.vac) + ' vacation h' : '', c.T.comm ? money(c.T.comm) + ' commission' : ''].filter(Boolean).join(' · ');
       T.adj.textContent = money(c.T.adj); T.gross.textContent = money(c.T.gross);
     }
     paintDetail(c);
@@ -2555,23 +2634,23 @@
     });
     lines.forEach(function (L) {   // on staff but not on the payroll company's sheet yet
       if (used[L.id]) return;
-      if (!(L.total || L.tips || L.comm || L.salary || L.sick || L.hol)) return;
+      if (!(L.total || L.tips || L.comm || L.salary || L.sick || L.hol || L.vac)) return;
       var pc = payco(L.id); rows.push([pc.id || '', pc.name || L.info.name, L]); if (!pc.id) warn.push(L.info.name);
     });
-    var aoa = [['Employee ID', 'Employee Name', 'REGULAR', 'OVERTIME', 'SICK', 'HOLIDAY', 'TIPS CC', 'TIPS PAID', 'Comission', '', 'Hours', 'Rate', 'Pay'], []];
+    var aoa = [['Employee ID', 'Employee Name', 'REGULAR', 'OVERTIME', 'SICK', 'HOLIDAY', 'VACATION', 'TIPS CC', 'TIPS PAID', 'Comission', '', 'Hours', 'Rate', 'Pay'], []];
     var money2 = [], split = [];
     rows.forEach(function (x) {
       var L = x[2], reg = L.info.pay_type === 'salary' ? (L.reg || OT_AFTER) : L.reg;
-      aoa.push([x[0], x[1], reg || '', L.ot || '', L.sick || '', L.hol || '', L.tipsCard || '', L.tipsCash || '', L.comm || '']);
+      aoa.push([x[0], x[1], reg || '', L.ot || '', L.sick || '', L.hol || '', L.vac || '', L.tipsCard || '', L.tipsCash || '', L.comm || '']);
       // someone paid more than one way (Tyler): a line for each kind of hours under their row, with its rate and pay.
       // These lines leave REGULAR / OVERTIME empty, so the totals still add up once.
       if (!(L.kit || L.nt) || L.info.pay_type === 'salary') return;
       split.push(x[1]);
       var rate = +L.info.rate || 0, krate = L.info.kitchen_rate == null ? rate : +L.info.kitchen_rate, sub = function (label, h, rt) {
-        aoa.push(['', '   ' + label, '', '', '', '', '', '', '', '', h, rt, r2(h * rt)]); money2.push(aoa.length);
+        aoa.push(['', '   ' + label, '', '', '', '', '', '', '', '', '', h, rt, r2(h * rt)]); money2.push(aoa.length);
       };
       var ob = L.otBy || { main: 0, nt: 0, kit: 0 }, rb = L.regBy || {}, opb = L.otPayBy || {};
-      var line = function (label, h, rt, pay) { aoa.push(['', '   ' + label, '', '', '', '', '', '', '', '', r2(h), rt, pay]); money2.push(aoa.length); };
+      var line = function (label, h, rt, pay) { aoa.push(['', '   ' + label, '', '', '', '', '', '', '', '', '', r2(h), rt, pay]); money2.push(aoa.length); };
       // straight time first (hours up to 40), then overtime for each kind: hours × (rate × 1.5)
       if (L.main - ob.main > 0) line(L.info.tip_eligible ? 'Hours in the tip pool' : 'Regular hours', L.main - ob.main, rate, rb.main);
       if (L.nt - ob.nt > 0) line('Hours not in the tip pool', L.nt - ob.nt, rate, rb.nt);
@@ -2579,20 +2658,20 @@
       if (ob.main) line('Overtime, ' + (L.info.tip_eligible ? 'tip pool' : 'regular') + ' hours (' + money(rate) + ' × 1.5)', ob.main, r2(rate * OT_RATE), opb.main);
       if (ob.nt) line('Overtime, hours not in the tip pool (' + money(rate) + ' × 1.5)', ob.nt, r2(rate * OT_RATE), opb.nt);
       if (ob.kit) line('Overtime, kitchen hours (' + money(krate) + ' × 1.5)', ob.kit, r2(krate * OT_RATE), opb.kit);
-      aoa.push(['', '   ' + x[1] + ' total: ' + hrs(L.total) + ' h', '', '', '', '', '', '', '', '', L.total, '', r2(L.regPay + L.otPay)]); money2.push(aoa.length);
+      aoa.push(['', '   ' + x[1] + ' total: ' + hrs(L.total) + ' h', '', '', '', '', '', '', '', '', '', L.total, '', r2(L.regPay + L.otPay)]); money2.push(aoa.length);
     });
     var first = 3, last = aoa.length;
     aoa.push([], [], []);
     var kn = split.length ? [split.join(', ') + ': the indented lines break the hours down by kind (Hours, Rate and Pay columns). Kind-of-hours lines are straight time up to 40 hours; the Overtime lines are the hours after the 40th, paid at 1.5× the rate of the job being worked.'] : [];
-    var tot = ['', ''].concat(['C', 'D', 'E', 'F', 'G', 'H', 'I'].map(function (col) { return { t: 'n', v: 0, f: 'SUM(' + col + first + ':' + col + Math.max(last, first) + ')' }; }));
+    var tot = ['', ''].concat(['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map(function (col) { return { t: 'n', v: 0, f: 'SUM(' + col + first + ':' + col + Math.max(last, first) + ')' }; }));
     aoa.push(tot);
     if (kn.length || P.row.notes) { aoa.push([]); kn.forEach(function (t) { aoa.push(['', t]); }); if (P.row.notes) aoa.push(['', 'Notes: ' + P.row.notes]); }
     loadXLSX().then(function () {
       var X = window.XLSX, wb = X.utils.book_new(), ws = X.utils.aoa_to_sheet(aoa), cells = [];
-      for (var r = first; r <= last + 4; r++) ['G', 'H', 'I'].forEach(function (col) { cells.push(col + r); });
-      money2.forEach(function (r) { cells.push('L' + r, 'M' + r); });
+      for (var r = first; r <= last + 4; r++) ['H', 'I', 'J'].forEach(function (col) { cells.push(col + r); });
+      money2.forEach(function (r) { cells.push('M' + r, 'N' + r); });
       fmtCells(ws, X, cells, '$#,##0.00');
-      ws['!cols'] = [{ wch: 12 }, { wch: 30 }, { wch: 10 }, { wch: 11 }, { wch: 8 }, { wch: 9 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 2 }, { wch: 8 }, { wch: 9 }, { wch: 11 }];
+      ws['!cols'] = [{ wch: 12 }, { wch: 30 }, { wch: 10 }, { wch: 11 }, { wch: 8 }, { wch: 9 }, { wch: 10 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 2 }, { wch: 8 }, { wch: 9 }, { wch: 11 }];
       var range = weekLabel(P.week);   // e.g. Oct 11 – 17, 2026: the sheet's tab and the file's name
       X.utils.book_append_sheet(wb, ws, range.replace(/[\\\/?*\[\]:]/g, '-').slice(0, 31));
       done(wb, 'Eden Hospitality Hours ' + range.replace(/\s*–\s*/g, '-') + '.xlsx');   // plain hyphen: some browsers drop names with a dash
