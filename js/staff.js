@@ -1003,7 +1003,7 @@
      A card joins the menu item (name, price, description) with its About page on the website, its inventory item
      (cost) and that item's link to Square. Steps: Add (from inventory, as a hidden draft) → Fill in → Check →
      Publish → 86 or archive. Drafts and archived items are hidden on the website; archived ones also leave the editor. */
-  var LIB = { filter: 'need', tab: 'all', q: '', about: null, aboutTried: false, sq: null, open: {} };
+  var LIB = { filter: 'need', tab: 'all', pour: '', q: '', about: null, aboutTried: false, sq: null, open: {} };
   function libAbout() {   // the website's index of About pages (js/wine-details.js on edencny.com)
     if (LIB.about || LIB.aboutTried) return Promise.resolve(LIB.about);
     LIB.aboutTried = true;
@@ -1475,7 +1475,11 @@
     var sel = libEl('select', 'iv-vsel'); sel.setAttribute('aria-label', 'Menu tab');
     sel.appendChild(new Option('All tabs', 'all')); d.tabs.forEach(function (t, i) { sel.appendChild(new Option(t.label || 'Untitled', String(i))); }); sel.value = LIB.tab;
     sel.onchange = function () { LIB.tab = sel.value; libPaint(body); };
-    var bar = libEl('div', 'iv-bar'); var fw = libEl('div', 'iv-findwrap'); fw.appendChild(find); bar.appendChild(fw); bar.appendChild(show); bar.appendChild(sel);
+    // wine: glass pours apart from the bottle list
+    var pour = libEl('select', 'iv-vsel'); pour.setAttribute('aria-label', 'Glass or bottle');
+    [['', 'Glass and bottle'], ['glass', 'Glass pours'], ['bottle', 'Bottles only (no glass pour)']].forEach(function (o) { pour.appendChild(new Option(o[1], o[0])); });
+    pour.value = LIB.pour; pour.onchange = function () { LIB.pour = pour.value; if (LIB.pour && LIB.tab !== 'all' && !hasWine(d.tabs[+LIB.tab])) LIB.tab = 'all'; libPaint(body); };
+    var bar = libEl('div', 'iv-bar'); var fw = libEl('div', 'iv-findwrap'); fw.appendChild(find); bar.appendChild(fw); bar.appendChild(show); bar.appendChild(sel); bar.appendChild(pour);
         body.appendChild(bar);
     var words = edNorm(LIB.q).split(/\s+/).filter(Boolean);
     var hit = function (name) { var n = edNorm(name); return words.every(function (w) { return n.indexOf(w) !== -1; }); };
@@ -1497,6 +1501,8 @@
     headRow([['Item', 'iv-name'], ['Status', 'lib-stc'], ['Price', 'r'], ['Desc.', 'lib-ck'], ['About', 'lib-ck'], ['Cost', 'lib-ck'], ['Square', 'lib-ck'], ['', 'lib-actc']]);
     var shown = rows.filter(function (r) {
       if (LIB.tab !== 'all' && String(r.ti) !== LIB.tab) return false;
+      if (LIB.pour === 'glass' && !(isWine(r.it) && String(r.it.glass || '').trim())) return false;
+      if (LIB.pour === 'bottle' && !(isWine(r.it) && !String(r.it.glass || '').trim())) return false;
       if (!hit(r.it.name)) return false;
       var ok = libReady(r.checks);
       if (LIB.filter === 'need') return (r.st === 'on' || r.st === 'draft') && !ok;
