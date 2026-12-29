@@ -1031,7 +1031,70 @@
     });
     return best;
   }
-  function libInv(it) { var k = fold(it.name).trim(); if (!k) return null; return (INV.items || []).filter(function (x) { return fold(x.name).trim() === k; })[0] || null; }
+  function libInv(it, t) {   // its inventory item: one linked to it on the inventory page, or else the same name
+    var k = fold(it.name).trim(); if (!k) return null;
+    var items = INV.items || [], tid = t && t.id;
+    var linked = items.filter(function (x) { return Array.isArray(x.menu_refs) && x.menu_refs.some(function (r) { return r && r.name === it.name && (!tid || !r.tab || r.tab === tid); }); })[0];
+    return linked || items.filter(function (x) { return x.category !== 'food' && fold(x.name).trim() === k; })[0] || null;
+  }
+  function libInvPanel(r, body) {   // the inventory side of the item, shown under Fill in
+    var it = r.it, t = r.t, kind = invKind(t), box = libEl('div', 'lib-inv');
+    box.appendChild(libEl('h4', 'lib-invh', 'Inventory'));
+    if (!kind) { box.appendChild(libEl('p', 'iv-hint', 'Kitchen dishes and cocktails are costed with recipes, not one inventory item.')); return box; }
+    if (INV.missing) { box.appendChild(libEl('p', 'iv-hint', 'The inventory couldn’t be read.')); return box; }
+    var inv = libInv(it, t);
+    if (inv) {
+      var dl = libEl('dl', 'lib-facts');
+      function fact(k, v) { if (v == null || v === '') return; dl.appendChild(libEl('dt', null, k)); dl.appendChild(libEl('dd', null, v)); }
+      fact('Inventory name', inv.name);
+      fact('Section', inv.section);
+      fact('Vendor', inv.vendor || 'Not set');
+      fact('Counted in', [inv.unit, inv.pack].filter(Boolean).join(' · '));
+      fact('Par', inv.par != null && inv.par !== '' ? String(inv.par) : 'Not set');
+      fact('Square', LIB.sq == null ? 'Couldn’t check' : LIB.sq[inv.id] ? 'Matched to a Square item' : 'Not matched yet (Inventory → Check wines against Square)');
+      if (window.EdenCosting) {
+        var sv = window.EdenCosting.servings(inv, window.EdenCosting.menuList(ed.draft)).filter(function (x) { return x.menu && x.menu.name === it.name; });
+        sv.forEach(function (x) { fact(x.label, (x.cost != null ? '$' + x.cost.toFixed(2) + ' cost' : 'no cost') + ' · $' + x.price + ' price' + (x.pct != null ? ' · ' + Math.round(x.pct * 1000) / 10 + '% cost' : '')); });
+      }
+      box.appendChild(dl);
+      var cw = libEl('label', 'ed-field lib-cost'); cw.appendChild(libEl('span', null, 'Cost per ' + (inv.unit || 'unit') + ' ($)'));
+      var ci = libEl('input'); ci.inputMode = 'decimal'; ci.value = inv.cost != null && inv.cost !== '' ? String(inv.cost) : ''; ci.disabled = !ed.canWrite;
+      ci.addEventListener('change', function () {
+        var v = ci.value.replace(/[$,\s]/g, ''), n = v === '' ? null : +v;
+        if (v !== '' && (isNaN(n) || n < 0)) { status('Type the cost as a number, like 14.50.', 'err'); return; }
+        var old = inv.cost; inv.cost = n;
+        sb.from('inventory_items').update({ cost: n }).eq('id', inv.id).then(function (res) {
+          if (res.error) { inv.cost = old; status(isPermission(res.error) ? 'Your role can’t change inventory costs.' : 'Couldn’t save the cost. Try again.', 'err'); return; }
+          status('Saved the cost for ' + inv.name + '.', 'ok'); libPaint(body);
+        }, function () { inv.cost = old; status('Couldn’t save the cost. Check your connection.', 'err'); });
+      });
+      cw.appendChild(ci); box.appendChild(cw);
+      var a = document.createElement('a'); a.className = 'ed-btn small'; a.href = '#inventory/beverages'; a.textContent = 'Open the beverage inventory'; box.appendChild(a);
+      return box;
+    }
+    box.appendChild(libEl('p', 'lib-miss', 'No inventory item is linked to this, so it has no cost and can’t be matched to Square.'));
+    // link one that's already in the inventory (best guesses first), or add it
+    var words = fold(it.name).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 2 && !/^(the|and|nv|\d{4})$/.test(w); });
+    var cands = invFor(kind).map(function (x) { var n = ' ' + fold(x.name) + ' ', sc = words.filter(function (w) { return n.indexOf(w) !== -1; }).length; return { x: x, sc: sc }; })
+      .sort(function (a2, b2) { return b2.sc - a2.sc || a2.x.name.localeCompare(b2.x.name); });
+    var row = libEl('div', 'lib-link');
+    var sel = libEl('select', 'iv-vsel'); sel.setAttribute('aria-label', 'Inventory item for ' + it.name);
+    sel.appendChild(new Option('Pick its inventory item…', ''));
+    cands.forEach(function (c) { sel.appendChild(new Option(c.x.name + (c.x.section ? ' (' + c.x.section + ')' : ''), c.x.id)); });
+    sel.disabled = !ed.canWrite;
+    row.appendChild(sel);
+    row.appendChild(btn('Link', 'Link the inventory item', function () {
+      var x = (INV.items || []).filter(function (y) { return y.id === sel.value; })[0]; if (!x) { status('Pick an inventory item first.', 'err'); return; }
+      var refs = (Array.isArray(x.menu_refs) ? x.menu_refs : []).concat([{ tab: t.id, name: it.name, desc: it.desc && !isWine(it) ? it.desc : '' }]);
+      sb.from('inventory_items').update({ menu_refs: refs }).eq('id', x.id).then(function (res) {
+        if (res.error) { status(/menu_refs|column/i.test(res.error.message || '') ? 'Linking needs supabase/inventory-costing.sql run first.' : isPermission(res.error) ? 'Your role can’t change the inventory.' : 'Couldn’t link it. Try again.', 'err'); return; }
+        x.menu_refs = refs; status('Linked ' + it.name + ' to ' + x.name + ' in the inventory.', 'ok'); libPaint(body);
+      }, function () { status('Couldn’t link it. Check your connection.', 'err'); });
+    }));
+    row.appendChild(btn('Add it to the inventory', 'Add ' + it.name + ' to the inventory', function () { addToInventory(kind, r.g, it.name).then(function (ok) { if (ok) libPaint(body); }); }));
+    box.appendChild(row);
+    return box;
+  }
   function libStatus(it) { return it.archived ? 'archived' : it.draft && it.hidden ? 'draft' : it.hidden ? '86' : 'on'; }
   var LIB_ST = { on: 'On the menu', '86': '86’d', draft: 'Draft', archived: 'Archived' };
   function libChecks(it, t, g) {   // [label, ok (true/false/null = can't tell), hint]
@@ -1043,7 +1106,7 @@
     c.push(['Description', !!(String(it.desc || '').trim() || blurb), 'Write a short description']);
     if (story) c.push(['About page', LIB.about ? ab >= 0 : null, LIB.about ? 'No About page on the website yet (ask Claude to write one)' : 'Couldn’t check the website']);
     if (bev) {
-      var inv = INV.missing ? undefined : libInv(it);
+      var inv = INV.missing ? undefined : libInv(it, t);
       c.push(['Cost', inv === undefined ? null : !!(inv && inv.cost != null && inv.cost !== ''), inv ? 'Add a cost to its inventory item' : 'Not in the inventory (same name)']);
       c.push(['Square', LIB.sq == null || inv === undefined ? null : !!(inv && LIB.sq[inv.id]), inv ? 'Not matched to a Square item yet (Inventory → Check wines against Square)' : 'Needs an inventory item first']);
     }
@@ -1139,7 +1202,7 @@
       td.title = !c ? 'Not needed for this item' : c[1] === true ? n + ': done' : c[2]; tr.appendChild(td);
     });
     var ac = libEl('td', 'lib-actc'), acts = libEl('div', 'lib-acts');
-    acts.appendChild(btn(LIB.open[key] ? 'Done' : 'Fill in', 'Fill in ' + it.name, function () { if (LIB.open[key]) delete LIB.open[key]; else LIB.open[key] = 1; libPaint(body); }));
+    acts.appendChild(btn(LIB.open[key] ? 'Done' : 'Edit', 'Edit ' + it.name, function () { if (LIB.open[key]) delete LIB.open[key]; else LIB.open[key] = 1; libPaint(body); }));
     var ready = libReady(r.checks);
     if (r.st === 'draft') { var pub = btn('Put on the menu', 'Put ' + it.name + ' on the menu', function () { delete it.draft; delete it.hidden; markDirty(); libPaint(body); }); if (!ready) { pub.disabled = true; pub.title = 'Fill in what’s missing first'; } acts.appendChild(pub); }
     else if (r.st === 'on') acts.appendChild(btn('86', '86 ' + it.name + ' (hide it on the website)', function () { it.hidden = true; markDirty(); libPaint(body); }));
@@ -1160,7 +1223,8 @@
         ds.value = it.dry || ''; ds.disabled = !ed.canWrite; ds.onchange = function () { if (ds.value) it.dry = ds.value; else delete it.dry; markDirty(); };
         dl.appendChild(ds); fx.appendChild(dl);
       } else fx.appendChild(field('Price', it.price, function (v) { it.price = v; }));
-      fd.appendChild(fx); fr.appendChild(fd); tb.appendChild(fr);
+      var both = libEl('div', 'lib-fillwrap'); both.appendChild(fx); both.appendChild(libInvPanel(r, body));
+      fd.appendChild(both); fr.appendChild(fd); tb.appendChild(fr);
     }
   }
   function libFresh(x, body) {   // a drink in the inventory that isn't on the menu: add it as a hidden draft
