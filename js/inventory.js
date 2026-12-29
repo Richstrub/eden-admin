@@ -3468,7 +3468,19 @@
         if (I.page !== 'cat') return Promise.resolve();
         return mergeOpen(I.cat).then(function () { if (I.wantDate) { I.date = I.wantDate; I.wantDate = null; I.lastOpenCat = pc; return; } var o = openRows(I.cat)[0]; if (o && (pc !== I.lastOpenCat || !countRow() || !Object.keys(countRow().counts || {}).length)) I.date = o.count_date; I.lastOpenCat = pc; });
       };
-      if (!I.loaded && !I.loading) { render(); load().then(openIt).then(render); } else openIt().then(render);
+      // asked to open one item (from Menu costs): its editor, on its own category's page
+      var editWanted = function () {
+        var id = null; try { id = sessionStorage.getItem('eden-inv-open'); sessionStorage.removeItem('eden-inv-open'); } catch (e) {}
+        var it = id && (I.items || []).filter(function (x) { return x.id === id; })[0];
+        if (it) setTimeout(function () { editItem(it); }, 0);
+      };
+      if (!I.loaded && !I.loading) { render(); load().then(openIt).then(render).then(editWanted); } else openIt().then(render).then(editWanted);
+    },
+    openItem: function (id, category) {   // go to an inventory item's editor
+      try { sessionStorage.setItem('eden-inv-open', id); } catch (e) {}
+      var to = '#inventory/' + (SLUG[category] || 'beverages');
+      if (location.hash === to && I.el && !I.el.hidden) { var it = (I.items || []).filter(function (x) { return x.id === id; })[0]; try { sessionStorage.removeItem('eden-inv-open'); } catch (e) {} if (it) editItem(it); }
+      else location.hash = to;
     },
     refresh: function () { if (I.el && !I.el.hidden) render(); },
     // from Financials → Product sales: open the monthly count (loading the inventory first if this page hasn't been opened)

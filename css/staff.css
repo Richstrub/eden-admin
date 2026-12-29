@@ -4078,3 +4078,6 @@ body.rp-open{overflow:hidden}
 .mc-sort:hover{color:var(--ember)}
 .mc-sort.on{color:var(--ember);font-weight:600}
 th.num .mc-sort{text-align:right}
+.mc-tbl tr.mc-go{cursor:pointer}
+.mc-tbl tr.mc-go:hover th,.mc-tbl tr.mc-go:hover td{background:#faf6ef}
+.mc-tbl tr.mc-go:focus-visible{outline:2px solid var(--ember);outline-offset:-2px}

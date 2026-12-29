@@ -1507,7 +1507,14 @@
     main.appendChild(libEl('p', 'lib-lead', 'Everything on the menu, and what each item still needs. ✕ marks what’s missing; hover it to see what to do.'));
     var body = libEl('div', 'lib-body iv-wrap'); main.appendChild(body);
     body.appendChild(libEl('p', 'lib-loading', 'Checking the website, inventory and Square…'));
-    Promise.all([loadInv(), libAbout(), libSquare(), libRecipesLoad()]).then(function () { if (ed.tab === 'library' && document.body.contains(body)) libPaint(body); });
+    Promise.all([loadInv(), libAbout(), libSquare(), libRecipesLoad()]).then(function () {
+      if (!(ed.tab === 'library' && document.body.contains(body))) return;
+      // asked to open one item (from Menu costs)
+      var want = null; try { want = JSON.parse(sessionStorage.getItem('eden-lib-open') || 'null'); sessionStorage.removeItem('eden-lib-open'); } catch (e) {}
+      if (want) ed.draft.tabs.forEach(function (t, ti) { if (t.id !== want.tab) return; (t.groups || []).forEach(function (g, gi) { (g.items || []).forEach(function (it) { if (it.name === want.name) { LIB.open[ti + ':' + gi + ':' + it.name] = 1; LIB.filter = 'all'; LIB.tab = 'all'; LIB.q = it.name; } }); }); });
+      libPaint(body);
+      if (want) { var o = body.querySelector('.lib-row.is-open'); if (o) o.scrollIntoView({ block: 'center' }); }
+    });
   }
   function libPaint(body) {
     body.innerHTML = '';

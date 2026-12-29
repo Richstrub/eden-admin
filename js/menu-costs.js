@@ -454,7 +454,16 @@
             h('thead', null, [h('tr', null, COLS.map(headCell))]),
             h('tbody', null, g.rows.map(function (r) {
               var over = r.pct != null && r.pct > r.target;
-              return h('tr', { cls: r.cost == null ? 'mc-none' : '' }, [
+              var iid = (r.parts || []).filter(function (p) { return p.iid; }).map(function (p) { return p.iid; })[0], rid = (r.parts || []).filter(function (p) { return p.rid; }).map(function (p) { return p.rid; })[0];
+              var go = function () {   // click an item: its inventory item (bottles), its recipe (food), its build (cocktails), or its Item library card
+                if (iid && window.EdenInventory && window.EdenInventory.openItem) { var it = D.invById[iid] || {}; window.EdenInventory.openItem(iid, it.category); }
+                else if (rid) { location.hash = '#recipes'; if (window.EdenRecipes) setTimeout(function () { window.EdenRecipes.focus(rid); }, 50); }
+                else if (r.kind === 'bar' || r.from === 'build') { try { sessionStorage.setItem('eden-recipes-tab', 'cocktails'); } catch (e) {} location.hash = '#recipes'; }
+                else if (r.kind !== 'food') { try { sessionStorage.setItem('eden-lib-open', JSON.stringify({ tab: r.tab, name: r.name })); } catch (e) {} location.hash = '#menu/library'; }
+                else location.hash = '#recipes';
+              };
+              var hint = iid ? 'Open its inventory item' : rid ? 'Open its recipe' : r.kind === 'bar' ? 'Open cocktail builds' : r.kind === 'food' ? 'Open Recipes to connect one' : 'Open it in the Item library to link an inventory item';
+              return h('tr', { cls: (r.cost == null ? 'mc-none ' : '') + 'mc-go', title: hint, tabindex: '0', role: 'link', on: { click: function (ev) { if (ev.target.closest('a,button')) return; go(); }, keydown: function (ev) { if (ev.key === 'Enter') go(); } } }, [
                 h('th', { scope: 'row' }, [h('b', { text: r.name }), r.serving ? h('small', { text: r.serving }) : null, r.desc ? h('small', { cls: 'mc-desc', text: r.desc }) : null]),
                 h('td', { cls: 'num', text: r.price ? money(r.price) : '—' }),
                 h('td', { cls: 'num', text: money(r.cost) }),
