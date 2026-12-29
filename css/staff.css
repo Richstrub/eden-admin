@@ -4081,3 +4081,8 @@ th.num .mc-sort{text-align:right}
 .mc-tbl tr.mc-go{cursor:pointer}
 .mc-tbl tr.mc-go:hover th,.mc-tbl tr.mc-go:hover td{background:#faf6ef}
 .mc-tbl tr.mc-go:focus-visible{outline:2px solid var(--ember);outline-offset:-2px}
+/* order list: ordered */
+.od-ordered{white-space:nowrap}
+.od-ordered.on{background:#eef4ff;border-color:#9bb4dd;color:#2c4f86}
+.od-line.is-ordered .od-what b{color:#5b6473}
+.od-line.is-ordered{background:rgba(155,180,221,.08)}

@@ -38,11 +38,20 @@
   function isHub() { return O.ctx.mode === 'hub'; }
 
   function say(t, k) { var m = O.el && O.el.querySelector('.od-msg'); if (m) { m.textContent = t || ''; m.className = 'od-msg' + (k ? ' ' + k : ''); } }
+  // anything on the list more than 30 days is taken off (deleted for good when this login may delete)
+  var pruned = {};
+  function prune(d) {
+    var old = (d.open || []).filter(function (o) { return o.added_at && Date.now() - new Date(o.added_at).getTime() > 30 * 864e5; });
+    if (!old.length) return;
+    d.open = (d.open || []).filter(function (o) { return old.indexOf(o) === -1; });
+    if (d.can_delete) old.forEach(function (o) { if (pruned[o.id]) return; pruned[o.id] = 1; O.ctx.sb.rpc('order_delete', { p_id: o.id }).then(function () {}, function () {}); });
+  }
   function load() {
     return O.ctx.sb.rpc('order_list').then(function (r) {
       if (r.error) { O.missing = gone(r.error); if (!O.missing) say('Couldn’t load the order list. Check your connection.', 'err'); render(); return; }
       if (r.data && r.data.error) { O.data = { denied: true }; render(); return; }
       O.missing = false;
+      prune(r.data);
       var before = JSON.stringify(O.data); O.data = r.data;
       if (JSON.stringify(O.data) !== before) render();
     }, function () { say('Couldn’t load the order list. Check your connection.', 'err'); });
@@ -53,10 +62,11 @@
       O.busy = false;
       if (r.error || !r.data || r.data.error) {
         var why = r.data && r.data.error;
+        if (name === 'order_ordered' && r.error && gone(r.error)) { say('To mark items ordered, run supabase/order-ordered.sql in Supabase once.', 'err'); return; }
         say(why === 'hub_only' ? 'Orders are marked received on the Hub.' : why === 'not_allowed' ? 'Only the Owner and managers can do that.' : why === 'empty' ? 'Type what needs ordering first.' : 'Couldn’t save that. Check your connection.', 'err');
         return;
       }
-      O.data = r.data; render(); say(okMsg || '', 'ok');
+      prune(r.data); O.data = r.data; render(); say(okMsg || '', 'ok');
     }, function () { O.busy = false; say('Couldn’t save that. Check your connection.', 'err'); });
   }
 
@@ -104,13 +114,17 @@
   }
   function line(o, got) {
     var name = function () { var b = O.el.querySelector('.od-form [data-f=by]'); var n = b ? b.value.trim() : ''; if (n) setHubName(n); return n; };
-    return h('li', { cls: 'od-line' + (got ? ' got' : '') }, [
+    return h('li', { cls: 'od-line' + (got ? ' got' : '') + (!got && o.ordered_at ? ' is-ordered' : '') }, [
       h('div', { cls: 'od-what' }, [
         h('b', { text: o.item }), o.qty ? h('span', { cls: 'od-q', text: o.qty }) : null,
         o.note ? h('small', { cls: 'od-n', text: o.note }) : null,
-        h('small', { cls: 'od-meta', text: got ? 'Received ' + when(o.received_at) + (o.received_by ? ' · ' + o.received_by : '') : 'Added ' + when(o.added_at) + (o.added_by ? ' · ' + o.added_by : '') })
+        h('small', { cls: 'od-meta', text: got ? 'Received ' + when(o.received_at) + (o.received_by ? ' · ' + o.received_by : '') : 'Added ' + when(o.added_at) + (o.added_by ? ' · ' + o.added_by : '') + (o.ordered_at ? ' · Ordered ' + when(o.ordered_at) + (o.ordered_by ? ' by ' + o.ordered_by : '') : '') })
       ]),
       h('div', { cls: 'od-acts' }, [
+        // ordered: the line stays on the list (dimmed, marked Ordered) until it's received
+        !got ? (o.ordered_at
+          ? h('button', { type: 'button', cls: 'ed-btn small od-ordered on', title: 'Mark as not ordered', 'aria-pressed': 'true', text: '✓ Ordered', on: { click: function () { call('order_ordered', { p_id: o.id, p_on: false, p_by: '' }); } } })
+          : h('button', { type: 'button', cls: 'ed-btn small od-ordered', 'aria-pressed': 'false', text: 'Ordered', on: { click: function () { call('order_ordered', { p_id: o.id, p_on: true, p_by: name() }, '“' + o.item + '” marked ordered.'); } } })) : null,
         O.data.can_receive ? (got
           ? h('button', { type: 'button', cls: 'ed-btn small od-undo', text: 'Undo', on: { click: function () { call('order_receive', { p_id: o.id, p_on: false, p_by: '' }); } } })
           : h('button', { type: 'button', cls: 'ed-btn od-recv', text: 'Received', on: { click: function () { call('order_receive', { p_id: o.id, p_on: true, p_by: name() }, '“' + o.item + '” received.'); } } })) : null,
