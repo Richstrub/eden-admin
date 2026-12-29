@@ -16,6 +16,13 @@
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var OT_AFTER = 40, OT_RATE = 1.5, CARD_FEE = 0.0275;
+  // New York State minimum wage outside NYC, Long Island and Westchester (Syracuse), by the year the pay week starts.
+  // Vacation hours are paid at least this: the tip credit doesn't apply to vacation pay. Add each new year here
+  // (or type it in the vacation box for that week).
+  var NY_MIN_WAGE = { 2024: 15.00, 2025: 15.50, 2026: 16.00 };
+  function minWage(d) { var y = (d || new Date()).getFullYear(), ks = Object.keys(NY_MIN_WAGE).map(Number).sort(); var k = ks.filter(function (x) { return x <= y; }).pop(); return NY_MIN_WAGE[k == null ? ks[0] : k]; }
+  function vacMin() { var V = P.row && P.row.rows && P.row.rows._vac; return V && V.mw ? +V.mw : minWage(P.week); }
+  function vacRate(rate) { return Math.max(+rate || 0, vacMin()); }   // vacation: their rate, or minimum wage if that's higher
   var KITCHEN_JOB = /kitchen|cook|line|prep|dish|chef|pastry|culinary|bake/i;
   var NOTIP_JOB = /manag|supervis|\bgm\b|admin|office|owner/i;   // Square job titles worked outside the tip pool, at the regular rate (e.g. Tyler clocked in as Manager)
   // The payroll company's sheet (Eden Hospitality Hours): their Employee IDs and spellings, in their order
@@ -467,7 +474,7 @@
         L.regBy = { main: r2((main - L.otBy.main) * rate), nt: r2((nt - L.otBy.nt) * rate), kit: r2((kit - L.otBy.kit) * krate) };
         L.otPayBy = { main: r2(L.otBy.main * rate * OT_RATE), nt: r2(L.otBy.nt * rate * OT_RATE), kit: r2(L.otBy.kit * krate * OT_RATE) };
         L.regPay = r2(L.regBy.main + L.regBy.nt + L.regBy.kit); L.otPay = r2(L.otPayBy.main + L.otPayBy.nt + L.otPayBy.kit);
-        L.sickPay = r2(L.sick * rate); L.holPay = r2(L.hol * rate); L.vacPay = r2(L.vac * rate);
+        L.sickPay = r2(L.sick * rate); L.holPay = r2(L.hol * rate); L.vacRate = vacRate(rate); L.vacPay = r2(L.vac * L.vacRate);
         if (L.vac && info.rate == null) L.warn = 'No hourly rate set for vacation pay';
         if (info.rate == null && main && !info.commission) L.warn = 'No hourly rate set';
         if (kit && info.kitchen_rate == null) L.warn = 'No kitchen rate set';
@@ -853,6 +860,9 @@
       list.innerHTML = '';
       var sinceIn = h('input', { type: 'date', value: V.since || '', disabled: ro, 'aria-label': 'Average hours from this date' });
       sinceIn.addEventListener('change', function () { V.since = sinceIn.value || null; Object.keys(V.people || {}).forEach(function (id) { if (V.people[id].how === 'avg') V.people[id].hours = null; }); saveSoon(); paint(false); });
+      var mwIn = h('input', { type: 'text', inputmode: 'decimal', cls: 'pr-money', value: vacMin().toFixed(2), disabled: ro, 'aria-label': 'New York minimum wage for vacation pay' });
+      mwIn.addEventListener('change', function () { var v = numIn(mwIn.value); V.mw = v && v !== minWage(P.week) ? v : null; mwIn.value = vacMin().toFixed(2); saveSoon(); paint(false); });
+      list.appendChild(h('label', { cls: 'pr-vacsince' }, [h('span', { text: 'Paid at least New York minimum wage' }), h('span', { cls: 'pr-dollar' }, ['$', mwIn]), h('small', { text: 'per hour. Vacation hours are paid at each person’s rate or this, whichever is higher: the tip credit doesn’t apply.' })]));
       list.appendChild(h('label', { cls: 'pr-vacsince' }, [h('span', { text: 'Average hours worked from' }), sinceIn, h('small', { text: V.since ? '' : 'Leave empty to start after the last vacation week saved here.' })]));
       list.appendChild(h('p', { cls: 'pr-fine', text: V.since && A ? 'Averages from ' + A.weeks + ' payroll week' + (A.weeks === 1 ? '' : 's') + ' since ' + wkLabel(iso(sunday(new Date(V.since + 'T12:00:00')))) + ', counting the weeks each person worked.' : !A ? 'Couldn’t read past payroll weeks, so the averages are missing. Type the hours in.' : A.last ? 'Averages from ' + A.weeks + ' payroll week' + (A.weeks === 1 ? '' : 's') + ' since the last vacation week (' + wkLabel(A.last) + '), counting the weeks each person worked.' : 'No earlier vacation week is saved, so the averages use the last ' + A.weeks + ' payroll weeks, counting the weeks each person worked.' }));
       var tb = h('tbody');
@@ -866,14 +876,14 @@
         var inc = h('input', { type: 'checkbox', disabled: ro, 'aria-label': 'Pay ' + (info.name || e.name) + ' vacation' }); inc.checked = !!pp.inc;
         var hrsIn = h('input', { type: 'text', inputmode: 'decimal', cls: 'pr-h', value: pp.how === 'salary' ? '' : (pp.hours == null ? '' : String(pp.hours)), disabled: ro || pp.how === 'salary', placeholder: pp.how === 'salary' ? '—' : '0', 'aria-label': (info.name || e.name) + ' vacation hours' });
         var payTd = h('td', { cls: 'pr-num' });
-        var paint1 = function () { var rate = +info.rate || 0; payTd.textContent = !pp.inc ? '' : pp.how === 'salary' ? (info.weekly_salary != null ? money(info.weekly_salary) + ' salary' : 'Salary') : money(r2((+pp.hours || 0) * rate)); };
+        var paint1 = function () { var rate = vacRate(info.rate); payTd.textContent = !pp.inc ? '' : pp.how === 'salary' ? (info.weekly_salary != null ? money(info.weekly_salary) + ' salary' : 'Salary') : money(r2((+pp.hours || 0) * rate)); };
         inc.addEventListener('change', function () { pp.inc = inc.checked; apply(); paint1(); refresh(); saveSoon(); });
         hrsIn.addEventListener('input', function () { pp.hours = numIn(hrsIn.value); apply(); paint1(); refresh(); saveSoon(); });
         var basis = how === 'cook' ? 'Cook: 40 hours' : how === 'salary' ? 'Salaried: normal salary' : avg ? 'Average ' + hrs(avg.hours) + ' h a week (' + avg.n + ' week' + (avg.n === 1 ? '' : 's') + ' worked)' : 'No hours worked since the last vacation';
         paint1();
-        tb.appendChild(h('tr', { cls: pp.inc ? '' : 'off' }, [h('td', { cls: 'pr-c' }, inc), h('th', { scope: 'row', cls: 'pr-name' }, [h('b', { text: info.name || e.name }), h('small', { text: info.position || '' })]), h('td', { text: basis }), h('td', null, hrsIn), h('td', { cls: 'pr-num', text: info.pay_type === 'salary' ? '' : info.rate != null ? money(info.rate) : 'No rate' }), payTd]));
+        tb.appendChild(h('tr', { cls: pp.inc ? '' : 'off' }, [h('td', { cls: 'pr-c' }, inc), h('th', { scope: 'row', cls: 'pr-name' }, [h('b', { text: info.name || e.name }), h('small', { text: info.position || '' })]), h('td', { text: basis }), h('td', null, hrsIn), h('td', { cls: 'pr-num' }, info.pay_type === 'salary' ? [] : [h('span', { text: money(vacRate(info.rate)) }), vacRate(info.rate) > (+info.rate || 0) ? h('small', { cls: 'pr-vacmw', text: (info.rate != null ? money(info.rate) + ' + tip credit' : 'no rate') + ' → minimum wage' }) : null]), payTd]));
       });
-      list.appendChild(h('div', { cls: 'pr-scroll' }, h('table', { cls: 'pr-table pr-vactable' }, [h('thead', null, h('tr', null, ['Paid', 'Employee', 'How it’s worked out', 'Vacation hours', 'Rate', 'Vacation pay'].map(function (t, i) { return h('th', { scope: 'col', cls: i === 0 ? 'pr-c' : i >= 4 ? 'pr-num' : '', text: t }); }))), tb])));
+      list.appendChild(h('div', { cls: 'pr-scroll' }, h('table', { cls: 'pr-table pr-vactable' }, [h('thead', null, h('tr', null, ['Paid', 'Employee', 'How it’s worked out', 'Vacation hours', 'Vacation rate', 'Vacation pay'].map(function (t, i) { return h('th', { scope: 'col', cls: i === 0 ? 'pr-c' : i >= 4 ? 'pr-num' : '', text: t }); }))), tb])));
       refresh(); saveSoon();
     });
     return box;
@@ -2072,7 +2082,7 @@
         if (ob.kit) add('Overtime, kitchen', hrs(ob.kit) + ' h over 40 × ' + money(r2(kr * OT_RATE)) + ' (' + money(kr) + ' × 1.5)', opb.kit);
         if (L.sick) add('Sick', x2(L.sick, rate), L.sickPay);
         if (L.hol) add('Holiday', x2(L.hol, rate), L.holPay);
-        if (L.vac) add('Vacation', x2(L.vac, rate), L.vacPay);
+        if (L.vac) add('Vacation' + (L.vacRate > rate ? ' (NY minimum wage, no tip credit)' : ''), x2(L.vac, L.vacRate), L.vacPay);
       }
       add('Wages', '', r2(L.wages + L.sickPay + L.holPay + L.vacPay), 'pr-sub');
       if (L.comm) add('Commission', '', L.comm);
@@ -2638,12 +2648,13 @@
       var pc = payco(L.id); rows.push([pc.id || '', pc.name || L.info.name, L]); if (!pc.id) warn.push(L.info.name);
     });
     var aoa = [['Employee ID', 'Employee Name', 'REGULAR', 'OVERTIME', 'SICK', 'HOLIDAY', 'VACATION', 'TIPS CC', 'TIPS PAID', 'Comission', '', 'Hours', 'Rate', 'Pay'], []];
-    var money2 = [], split = [];
+    var money2 = [], split = [], vacMw = [];
     rows.forEach(function (x) {
       var L = x[2], reg = L.info.pay_type === 'salary' ? (L.reg || OT_AFTER) : L.reg;
       aoa.push([x[0], x[1], reg || '', L.ot || '', L.sick || '', L.hol || '', L.vac || '', L.tipsCard || '', L.tipsCash || '', L.comm || '']);
       // someone paid more than one way (Tyler): a line for each kind of hours under their row, with its rate and pay.
       // These lines leave REGULAR / OVERTIME empty, so the totals still add up once.
+      if (L.vac && L.vacRate > (+L.info.rate || 0)) { aoa.push(['', '   Vacation at NY minimum wage (no tip credit)', '', '', '', '', '', '', '', '', '', L.vac, L.vacRate, L.vacPay]); money2.push(aoa.length); vacMw.push(x[1]); }
       if (!(L.kit || L.nt) || L.info.pay_type === 'salary') return;
       split.push(x[1]);
       var rate = +L.info.rate || 0, krate = L.info.kitchen_rate == null ? rate : +L.info.kitchen_rate, sub = function (label, h, rt) {
@@ -2662,7 +2673,7 @@
     });
     var first = 3, last = aoa.length;
     aoa.push([], [], []);
-    var kn = split.length ? [split.join(', ') + ': the indented lines break the hours down by kind (Hours, Rate and Pay columns). Kind-of-hours lines are straight time up to 40 hours; the Overtime lines are the hours after the 40th, paid at 1.5× the rate of the job being worked.'] : [];
+    var kn = (vacMw.length ? [vacMw.join(', ') + ': vacation hours are paid at New York minimum wage (' + money(vacMin()) + '/h), not the tip-credit rate; see the indented Vacation line.'] : []).concat(split.length ? [split.join(', ') + ': the indented lines break the hours down by kind (Hours, Rate and Pay columns). Kind-of-hours lines are straight time up to 40 hours; the Overtime lines are the hours after the 40th, paid at 1.5× the rate of the job being worked.'] : []);
     var tot = ['', ''].concat(['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map(function (col) { return { t: 'n', v: 0, f: 'SUM(' + col + first + ':' + col + Math.max(last, first) + ')' }; }));
     aoa.push(tot);
     if (kn.length || P.row.notes) { aoa.push([]); kn.forEach(function (t) { aoa.push(['', t]); }); if (P.row.notes) aoa.push(['', 'Notes: ' + P.row.notes]); }

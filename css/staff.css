@@ -4086,3 +4086,7 @@ th.num .mc-sort{text-align:right}
 .od-ordered.on{background:#eef4ff;border-color:#9bb4dd;color:#2c4f86}
 .od-line.is-ordered .od-what b{color:#5b6473}
 .od-line.is-ordered{background:rgba(155,180,221,.08)}
+.pr-vacmw{display:block;font-size:.72rem;color:var(--stone,#8a857c);white-space:nowrap}
+.pr-vacsince input{width:auto!important;max-width:170px;flex:none}
+.pr-vacsince .pr-dollar{display:inline-flex;align-items:center;gap:4px}
+.pr-vacsince small{flex-basis:100%}
