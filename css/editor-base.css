@@ -198,3 +198,8 @@ td.lib-no{color:#c0492b}
 .lib-ta{resize:vertical;line-height:1.5}
 .lib-link{display:grid;gap:8px}
 @media (max-width:1000px){.lib-ed-top,.lib-ed-pgrid{grid-template-columns:1fr;gap:14px}.lib-line{grid-template-columns:110px minmax(0,1fr)}}
+.lib-todo-top{margin:0 0 12px;padding:10px 14px 10px 30px;background:#fcf1ec;border:1px solid #efcfc2;grid-column:auto}
+.lib-serv{margin-top:6px;font-size:.84rem}
+.lib-calch{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;padding-top:8px;border-top:1px dotted var(--line)}
+.lib-invlink{justify-self:start;text-decoration:none;margin-top:4px}
+.lib-o.tgt{font-size:.8rem}

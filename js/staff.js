@@ -1064,6 +1064,9 @@
   }
   function libEditor(r, body, upd) {
     var it = r.it, t = r.t, kind = invKind(t), inv = kind && !INV.missing ? libInv(it, t) : null, wrap = libEl('div', 'lib-ed');
+    var invLink = null;
+    var todo = r.checks.filter(function (c) { return c[1] === false; });
+    if (todo.length) { var tl = libEl('ul', 'lib-todo lib-todo-top'); todo.forEach(function (c) { tl.appendChild(libEl('li', null, c[0] + ': ' + c[2])); }); wrap.appendChild(tl); }
     // ---- names, section, Square | vendor, counted in, par
     var top = libEl('div', 'lib-ed-top'), L = libEl('div', 'lib-ed-col'), R = libEl('div', 'lib-ed-col');
     L.appendChild(libLine('Item name', libInput(it.name, function (v, el) {
@@ -1117,6 +1120,8 @@
       R.appendChild(libLine('Vendor', vend)); R.appendChild(vl);
       R.appendChild(libLine('Counted in', libEl('span', 'lib-val', [inv.unit, inv.pack].filter(Boolean).join(' · ') || '—')));
       R.appendChild(libLine('Par', libInput(inv.par, function (v, el) { var n = String(v).trim() === '' ? null : +v; if (n != null && (isNaN(n) || n < 0)) { el.value = inv.par == null ? '' : inv.par; status('Type the par as a number.', 'err'); return; } invSave(inv, { par: n }, 'Saved the par.'); }, { num: true })));
+      R.appendChild(libLine('Square status', libEl('span', 'lib-val', LIB.sq == null ? 'Couldn’t check' : (LIB.sq[inv.id] || []).length ? 'Matched to a Square item' : 'Not matched yet')));
+      invLink = document.createElement('a'); invLink.className = 'ed-btn small lib-invlink'; invLink.href = '#inventory/beverages'; invLink.textContent = 'Open the beverage inventory';
     } else {
       L.appendChild(libInvLink(r, body, kind));
     }
@@ -1125,6 +1130,7 @@
       ds.value = it.dry || ''; ds.disabled = !ed.canWrite; ds.onchange = function () { if (ds.value) it.dry = ds.value; else delete it.dry; markDirty(); };
       R.appendChild(libLine('Dryness', ds));
     }
+    if (invLink) R.appendChild(invLink);
     top.appendChild(L); top.appendChild(R); wrap.appendChild(top);
     // ---- pricing
     wrap.appendChild(libPricing(r, inv, kind, upd, body));
@@ -1177,55 +1183,70 @@
     var g = libEl('div', 'lib-ed-pgrid'), A = libEl('div', 'lib-ed-col'), B = libEl('div', 'lib-ed-col lib-ed-mid'), Cc = libEl('div', 'lib-ed-col');
     var po = inv ? libPerOz(inv, kind) : [null, kind ? 'Link an inventory item to see costs' : 'Costed with recipes'];
     var one = inv && C ? C.oneCost(inv) : null;
+    // left: the cost, and what each serving on the menu costs
     if (inv) A.appendChild(libLine('Cost per ' + (inv.unit || 'unit'), libInput(inv.cost, function (v, el) {
       var n = String(v).replace(/[$,\s]/g, ''); var c = n === '' ? null : +n;
       if (n !== '' && (isNaN(c) || c < 0)) { el.value = inv.cost == null ? '' : inv.cost; status('Type the cost as a number, like 14.50.', 'err'); return; }
       invSave(inv, { cost: c }, 'Saved the cost for ' + inv.name + '.').then(function (ok) { if (ok) libPaint(body); });
     }, { num: true, ph: '$' })));
     else A.appendChild(libEl('p', 'iv-hint', kind ? 'No inventory item, so no cost yet.' : 'Kitchen and cocktail costs come from recipes.'));
+    var serv = libEl('dl', 'lib-facts lib-serv');
+    function paintServ() {
+      serv.innerHTML = '';
+      if (!inv || !C) return;
+      C.servings(inv, C.menuList(ed.draft)).filter(function (x) { return x.menu && x.menu.name === it.name; }).forEach(function (x) {
+        serv.appendChild(libEl('dt', null, x.label));
+        serv.appendChild(libEl('dd', null, (x.cost != null ? '$' + x.cost.toFixed(2) + ' cost' : 'no cost') + ' · $' + x.price + ' price' + (x.pct != null ? ' · ' + Math.round(x.pct * 1000) / 10 + '%' : '')));
+      });
+    }
+    paintServ(); A.appendChild(serv);
+    // middle: cost per oz
     B.appendChild(libEl('b', 'lib-peroz-b', po[0] != null ? '$' + po[0].toFixed(2) + ' per oz' : 'Cost per oz: —'));
     B.appendChild(libEl('span', 'iv-hint', po[1]));
-    // serving: which menu price the calculator edits
-    var opts = [];
+    // right: the menu prices, and the COGS calculator for one serving
+    var opts;
     if (isWine(it)) { var bo = (inv && C ? C.bottleMl(inv) : 750) / 29.5735; opts = [['Glass', 'glass', S.glass_oz], ['Bottle', 'bottle', bo]]; }
     else if (kind === 'spirits') opts = [['Pour', 'price', S.pour_oz]];
     else if (kind === 'beer' && po[0] != null) { var dz = (String(it.desc || '').match(/(\d+)\s*oz/) || [])[1]; opts = [['Pour', 'price', dz ? +dz : S.draught_oz]]; }
     else opts = [['Each', 'price', null]];
-    var cur = isWine(it) && !it.glass && it.bottle ? 1 : 0;
-    var seg = libEl('div', 'iv-seg lib-seg');
-    var pr = libInput('', function () {}, { num: true, ph: '$' }), oz = libInput('', function () {}, { num: true }), out = libEl('div', 'lib-out');
-    function field() { return opts[cur][1]; }
+    var cur = isWine(it) && !it.glass && it.bottle ? 1 : 0, prices = {};
+    function priceBox(label, f) {
+      var i = libInput(String(it[f] || '').replace(/[^0-9.]/g, ''), function () {}, { num: true, ph: '$' });
+      i.addEventListener('input', function () { var v = String(i.value).replace(/[^0-9.]/g, ''); it[f] = v; if (f === 'bottle') it.price = v; markDirty(); upd(); paintServ(); calc(); });
+      prices[f] = i; Cc.appendChild(libLine(label, i));
+    }
+    if (isWine(it)) { priceBox('Glass price', 'glass'); priceBox('Bottle price', 'bottle'); } else priceBox('Menu price', 'price');
+    var seg = libEl('div', 'iv-seg lib-seg'), oz = libInput('', function () {}, { num: true }), out = libEl('div', 'lib-out');
     function calc() {
       out.innerHTML = '';
-      var p = parseFloat(String(pr.value).replace(/[$,]/g, '')), byUnit = opts[cur][2] == null, z = byUnit ? 1 : parseFloat(oz.value);
+      var f = opts[cur][1], p = parseFloat(String(it[f] || '').replace(/[^0-9.]/g, '')), byUnit = opts[cur][2] == null, z = byUnit ? 1 : parseFloat(oz.value);
       if (!byUnit && oz.dataset.exact && Math.abs(z - +oz.dataset.exact) < 0.051) z = +oz.dataset.exact;
       var cost = byUnit ? one : (po[0] != null && z > 0 ? po[0] * z : null);
       var row = function (k, v, cls) { var d = libEl('div', 'lib-o' + (cls ? ' ' + cls : '')); d.appendChild(libEl('span', null, k)); d.appendChild(libEl('b', null, v)); out.appendChild(d); };
-      if (cost == null) { row('COGS', '—'); return; }
+      if (cost == null) { row('COGS', inv ? 'Add a cost' : '—'); return; }
       row(byUnit ? 'Cost of one' : 'Cost of ' + (Math.round(z * 10) / 10) + ' oz', '$' + cost.toFixed(2));
-      if (p > 0) { var pct = cost / p; row('COGS', (Math.round(pct * 1000) / 10) + '%', pct > 0.35 ? 'hi' : 'ok'); }
-      else row('COGS', 'Type a price');
-      var tg = libEl('p', 'lib-tgt', 'For 20% · 25% · 30%: ' + [0.2, 0.25, 0.3].map(function (x) { return '$' + Math.ceil(cost / x); }).join(' · ')); out.appendChild(tg);
+      if (p > 0) {
+        var pct = cost / p;
+        row('COGS', (Math.round(pct * 1000) / 10) + '%', pct > 0.35 ? 'hi' : 'ok');
+        row('Profit per serving', '$' + (p - cost).toFixed(2));
+      } else row('COGS', 'Add a price');
+      [0.2, 0.25, 0.3].forEach(function (x) { row('Price for ' + Math.round(x * 100) + '%', '$' + Math.ceil(cost / x), 'tgt'); });
     }
     function pick(i) {
       cur = i; [].forEach.call(seg.children, function (b, j) { b.setAttribute('aria-selected', j === i ? 'true' : 'false'); });
-      pr.value = String(it[field()] || '').replace(/[^0-9.]/g, '');
       var z = opts[i][2]; ozL.hidden = z == null; if (z != null) { oz.value = Math.round(z * 10) / 10; oz.dataset.exact = z; }
       calc();
     }
     if (opts.length > 1) opts.forEach(function (o, i) { var b = libEl('button', null, o[0]); b.type = 'button'; b.onclick = function () { pick(i); }; seg.appendChild(b); });
-    pr.addEventListener('input', function () {   // the menu price itself: changes what guests see
-      var v = String(pr.value).replace(/[^0-9.]/g, ''); it[field()] = v; if (field() === 'bottle') it.price = v; markDirty(); upd(); calc();
-    });
     oz.addEventListener('input', calc);
-    if (opts.length > 1) Cc.appendChild(seg);
-    Cc.appendChild(libLine('Menu price', pr));
+    var calcH = libEl('div', 'lib-calch'); calcH.appendChild(libEl('span', 'lib-k', 'COGS calculator')); if (opts.length > 1) calcH.appendChild(seg); Cc.appendChild(calcH);
     var ozL = libLine('Pour (oz)', oz); Cc.appendChild(ozL);
     Cc.appendChild(out);
     g.appendChild(A); g.appendChild(B); g.appendChild(Cc); box.appendChild(g);
     pick(cur);
     return box;
   }
+
   function wN(t) { return fold(t).replace(/[^a-z0-9 ]+/g, ' '); }
   function aboutFor(it, sec) {   // same matching as the website: every word of an entry's "match" must appear
     var L = LIB.about || []; if (!L.length) return -1;
