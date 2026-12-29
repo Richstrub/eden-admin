@@ -119,6 +119,7 @@
         document.querySelectorAll('[data-prep]').forEach(function (el) { el.hidden = !canPrep(); });
         document.querySelectorAll('[data-owner]').forEach(function (el) { el.hidden = role !== 'owner'; });
         document.querySelectorAll('[data-mailer]').forEach(function (el) { el.hidden = !canMail(); });
+        fixNav();
         // a menu group with nothing this person can open is left out
         document.querySelectorAll('.sb-group').forEach(function (g) { if (!g.hasAttribute('data-owner')) g.hidden = ![].some.call(g.querySelectorAll('a'), function (a) { return !a.hidden; }); });
         show('app'); entered = session.user.id;
@@ -135,12 +136,29 @@
   }
 
   /* ---------------- pages: Home, Menu, Schedule ---------------- */
-  var VIEWS = { home: 'viewHome', menu: 'viewMenu', schedule: 'viewSchedule', prep: 'viewPrep', inventory: 'viewInventory', todo: 'viewTodo', recipes: 'viewRecipes', menucosts: 'viewMenuCosts', calendar: 'viewCalendar', analytics: 'viewAnalytics', catering: 'viewCatering', payroll: 'viewPayroll', preshift: 'viewPreshift', resources: 'viewResources', orders: 'viewOrders', checklists: 'viewChecklists', eod: 'viewEod', email: 'viewEmail', promo: 'viewPromo', employees: 'viewEmployees', partners: 'viewPartners', temps: 'viewTemps', reviews: 'viewReviews' };
+  var VIEWS = { soon: 'viewSoon', home: 'viewHome', menu: 'viewMenu', schedule: 'viewSchedule', prep: 'viewPrep', inventory: 'viewInventory', todo: 'viewTodo', recipes: 'viewRecipes', menucosts: 'viewMenuCosts', calendar: 'viewCalendar', analytics: 'viewAnalytics', catering: 'viewCatering', payroll: 'viewPayroll', preshift: 'viewPreshift', resources: 'viewResources', orders: 'viewOrders', checklists: 'viewChecklists', eod: 'viewEod', email: 'viewEmail', promo: 'viewPromo', employees: 'viewEmployees', partners: 'viewPartners', temps: 'viewTemps', reviews: 'viewReviews' };
   // where each page sits in the menu (shown at the top of the page) and its browser-tab title
-  var PAGES = { home: ['', 'Today'], preshift: ['Service', 'Pre-shift meeting'], resources: ['Service', 'Resources'], checklists: ['Service', 'Checklists'], orders: ['Kitchen & bar', 'Ordering'], eod: ['Service', 'End of day report'], menu: ['Front of house', 'Menu & Supper Club'],
-    calendar: ['Front of house', 'Calendar'], catering: ['Front of house', 'Catering & BEOs'], prep: ['Kitchen & bar', 'Prep List'], inventory: ['Kitchen & bar', 'Inventory'], temps: ['Kitchen & bar', 'Temperatures'],
-    recipes: ['Kitchen & bar', 'Recipes'], schedule: ['Team', 'Schedule'], payroll: ['Owner', 'Financials'], email: ['Office', 'Business email'], promo: ['Office', 'Promotional emails'], employees: ['Team', 'Employees'], reviews: ['Team', 'Reviews'], analytics: ['Website', 'Analytics'], menucosts: ['Kitchen & bar', 'Menu costs'], partners: ['Website', 'Partner stories'], todo: ['', 'To-do'] };
+  var PAGES = { soon: ['', ''], home: ['', 'Today'], menu: ['Service', 'Menu'], prep: ['Service', 'Prep List'], recipes: ['Service', 'Recipes'], menucosts: ['Service', 'Menu costs'],
+    orders: ['Service', 'Ordering'], inventory: ['Service', 'Inventory'], preshift: ['Service', 'Pre-Shift'], checklists: ['Service', 'Checklists'], todo: ['Service', 'To-Do List'],
+    eod: ['Service', 'End of day report'], temps: ['Service', 'Temperatures'], resources: ['Service', 'Resources'],
+    calendar: ['Calendar', 'Calendar'], catering: ['Catering & events', 'Events & BEOs'],
+    payroll: ['Team', 'Payroll'], employees: ['Team', 'Employees'], reviews: ['Team', 'Employee Reviews'], schedule: ['Team', 'Edit the schedule'],
+    email: ['Communications', 'Business email'], promo: ['Communications', 'Promotional email'],
+    analytics: ['Website', 'Analytics & History'], partners: ['Website', 'Partner stories'] };
   var view = null, menuOpened = false, staffName = '';
+  var SOON_PAGE = { schedule: ['Calendar', 'Schedule', 'The published schedule, to look at (not change). Managers edit it under Office → Team → Edit the schedule.'],
+    timeoff: ['Calendar', 'Time off requests', 'Staff ask for days off here, and managers approve or decline them.'],
+    invoices: ['Financials', 'Invoices', 'Every supplier and payroll invoice in one place, by week and vendor.'],
+    pnl: ['Financials', 'Profit and Loss', 'Sales, cost of goods, labor and other costs by week and month, with the profit left over.'] };
+  function paintSoon(k) {
+    var el = $('viewSoon'), p = SOON_PAGE[k] || ['', 'Coming soon', ''];
+    el.innerHTML = '';
+    var h1 = document.createElement('h1'); h1.className = 'sc-week'; h1.textContent = p[1];
+    var d = document.createElement('p'); d.className = 'an-sub'; d.textContent = p[2];
+    var n = document.createElement('p'); n.className = 'soon-note'; n.textContent = 'This page is being built next.';
+    var kick = document.createElement('p'); kick.className = 'sc-eyebrow'; kick.textContent = p[0];
+    el.appendChild(kick); el.appendChild(h1); el.appendChild(d); el.appendChild(n);
+  }
   function isMgr() { return role === 'owner' || role === 'manager' || role === 'scheduler'; }
   // Team > Employees > Permissions: sections switched off for this login (Kitchen and Front-of-house logins)
   var SECT = null, SECT_OF = { preshift: 'preshift', resources: 'resources', recipes: 'recipes', calendar: 'calendar', prep: 'prep' };
@@ -149,8 +167,18 @@
     return sb.rpc('my_sections').then(function (r) {
       SECT = r && !r.error && r.data ? r.data : null;
       document.querySelectorAll('#app [data-view]').forEach(function (a) { var k = SECT_OF[a.getAttribute('data-view')]; if (k && SECT && SECT[k] === false) a.hidden = true; });
-      document.querySelectorAll('.sb-group').forEach(function (g) { if (!g.hasAttribute('data-owner')) g.hidden = ![].some.call(g.querySelectorAll('a'), function (a) { return !a.hidden; }); });
+      fixNav();
     }, function () { SECT = null; });
+  }
+  // hide a heading with nothing under it, and a main section (Calendar, Office, Website) with nothing in it, for this login
+  function fixNav() {
+    document.querySelectorAll('.sb-nav .sb-group').forEach(function (g) { if (!g.hasAttribute('data-owner') || role === 'owner') g.hidden = ![].some.call(g.querySelectorAll('a'), function (a) { return !a.hidden; }); });
+    document.querySelectorAll('.sb-nav .sb-sec').forEach(function (sec) {
+      if (sec.hasAttribute('data-owner') && role !== 'owner') { sec.hidden = true; return; }
+      var any = false, n = sec.nextElementSibling;
+      while (n && !n.classList.contains('sb-sec')) { if (n.classList.contains('sb-group') && !n.hidden) any = true; n = n.nextElementSibling; }
+      sec.hidden = !any;
+    });
   }
   function canPrep() { return isMgr() || role === 'kitchen'; }
   function canMail() { return role === 'owner' || role === 'manager'; }
@@ -162,6 +190,11 @@
     if ($('app').hidden) return;
     var v = (location.hash || '').replace(/^#/, ''), sub = '';
     if (v === 'history') v = 'analytics/history';   // History now lives under Analytics
+    // pages in the new menu that are still being built
+    var SOON_OF = { 'calendar/schedule': 'schedule', 'calendar/timeoff': 'timeoff', 'financials/invoices': 'invoices', 'financials/pnl': 'pnl' };
+    if (SOON_OF[v]) { sub = SOON_OF[v]; v = 'soon'; }
+    var menuTab = null;   // #menu/supper and #menu/library open the menu editor on that tab
+    if (v === 'menu/supper' || v === 'menu/library') { menuTab = v.slice(5); v = 'menu'; }
     if (v.indexOf('analytics/') === 0) { sub = { history: 'history', logins: 'logins' }[v.slice(10)] || ''; v = 'analytics'; }
     if (v === 'financials/products') { v = 'payroll'; sub = 'products'; }
     else if (v === 'financials') { v = 'payroll'; sub = 'overview'; }   // Financials: the overview, Payroll and Pay rates
@@ -179,7 +212,7 @@
     var mailArg = '';
     if (v.indexOf('email/') === 0) { mailArg = v.slice(6); v = 'email'; }   // back from connecting a mailbox with Google
     if (!VIEWS[v] || ((v === 'schedule' || v === 'catering') && !isMgr()) || (v === 'menu' && role === 'scheduler') || ((v === 'prep' || v === 'inventory' || v === 'temps') && !canPrep()) || ((v === 'analytics' || v === 'payroll' || v === 'partners') && role !== 'owner') || (v === 'email' && !canMail()) || (v === 'eod' && !isMgr()) || (v === 'promo' && !isMgr()) || (v === 'employees' && !isMgr()) || (v === 'reviews' && !isMgr()) || (v === 'menucosts' && !isMgr()) || (SECT && SECT_OF[v] && SECT[SECT_OF[v]] === false)) { v = 'home'; sub = ''; }
-    var want = v === 'payroll' ? (sub === 'overview' ? '#financials' : sub === 'products' ? '#financials/products' : sub === 'rates' ? '#payroll/rates' : sub === 'past' ? '#payroll/past' : '#payroll') : '#' + v + (sub ? '/' + sub : '');
+    var want = v === 'soon' ? '#' + Object.keys(SOON_OF).filter(function (k) { return SOON_OF[k] === sub; })[0] : v === 'menu' && menuTab ? '#menu/' + menuTab : v === 'payroll' ? (sub === 'overview' ? '#financials' : sub === 'products' ? '#financials/products' : sub === 'rates' ? '#payroll/rates' : sub === 'past' ? '#payroll/past' : '#payroll') : '#' + v + (sub ? '/' + sub : '');
     if (want !== location.hash) history.replaceState(null, '', want);
     if (view === 'analytics' && v !== 'analytics' && window.EdenAnalytics) window.EdenAnalytics.hide();
     if (view === 'payroll' && v !== 'payroll' && window.EdenPayroll) window.EdenPayroll.hide();
@@ -189,18 +222,25 @@
     if (view === 'menu' && v !== 'menu' && ed.dirty) save();
     view = v;
     Object.keys(VIEWS).forEach(function (k) { $(VIEWS[k]).hidden = k !== v; });
-    var full = v + (sub ? '/' + sub : ''), exact = !!document.querySelector('#app [data-view="' + full + '"]');
+    var full = v === 'menu' && menuTab ? 'menu/' + menuTab : v + (sub ? '/' + sub : ''), exact = !!document.querySelector('#app [data-view="' + full + '"]');
     document.querySelectorAll('#app [data-view]').forEach(function (a) { var dv = a.getAttribute('data-view'); a.setAttribute('aria-current', (exact ? dv === full : dv === v) ? 'true' : 'false'); });
     $('edSave').hidden = v !== 'menu';
     $('printMenusBtn').hidden = v !== 'menu' || !window.EdenMenuPrint;
-    var pg = PAGES[v] || ['', ''], subName = v === 'payroll' ? ({ rates: 'Pay rates', week: 'Payroll', past: 'Past payroll', products: 'Product sales' }[sub] || '') : v === 'analytics' && sub === 'history' ? 'History' : v === 'analytics' && sub === 'logins' ? 'Staff logins' : v === 'eod' ? ({ past: 'Past reports', download: 'Download reports' }[sub] || (sub ? 'Report' : '')) : v === 'promo' ? (sub === 'list' ? 'Guest list' : sub ? 'Email' : '') : v === 'employees' && sub === 'permissions' ? 'Permissions' : v === 'inventory' ? ({ food: 'Food', beverages: 'Beverages', dry: 'Dry goods', 'wine-match': 'Wine list ↔ Square' }[sub] || '') : '';
+    var pg = PAGES[v] || ['', ''];
+    if (v === 'soon') pg = SOON_PAGE[sub] ? [SOON_PAGE[sub][0], SOON_PAGE[sub][1]] : pg;
+    else if (v === 'menu' && menuTab === 'supper') pg = ['Catering & events', 'Supper Club'];
+    else if (v === 'payroll') pg = sub === 'week' || sub === 'past' ? ['Team', sub === 'past' ? 'Past Payroll' : 'Payroll'] : ['Financials', sub === 'products' ? 'Product Sales' : 'Overview'];
+    var subName = v === 'payroll' ? '' : v === 'payroll' ? ({ rates: 'Pay rates', week: 'Payroll', past: 'Past payroll', products: 'Product sales' }[sub] || '') : v === 'analytics' && sub === 'history' ? 'History' : v === 'analytics' && sub === 'logins' ? 'Staff logins' : v === 'eod' ? ({ past: 'Past reports', download: 'Download reports' }[sub] || (sub ? 'Report' : '')) : v === 'promo' ? (sub === 'list' ? 'Guest list' : sub ? 'Email' : '') : v === 'employees' && sub === 'permissions' ? 'Permissions' : v === 'inventory' ? ({ food: 'Food', beverages: 'Beverages', dry: 'Dry goods', 'wine-match': 'Wine list ↔ Square' }[sub] || '') : '';
     document.title = v === 'home' ? 'Today · Eden Staff' : (subName ? subName + ' · ' : '') + pg[1] + ' · Eden Staff';
     var crumb = $('sbCrumb'); crumb.innerHTML = '';
     if (pg[0]) { var g = document.createElement('span'); g.className = 'sb-crumb-g'; g.textContent = pg[0] + ' /'; crumb.appendChild(g); crumb.appendChild(document.createTextNode(' ')); }
     crumb.appendChild(document.createTextNode(pg[1] + (subName ? ' · ' + subName : '')));
     closeDrawer();
     paintBack();
+    if (v === 'soon') { status(''); paintSoon(sub); }
     if (v === 'menu') {
+      if (menuTab) { ed.tab = menuTab; if (menuOpened) edRender(); }
+      else if (ed.tab === 'supper' && location.hash === '#menu') { ed.tab = 0; if (menuOpened) edRender(); }
       INV.items = null; // pick up inventory changes made since
       if (!menuOpened && store.loaded) { menuOpened = true; openEditor(); }
       else if (!store.loaded) status('Loading the menu…');
@@ -658,7 +698,7 @@
 
   function openEditor() {
     if (!store.loaded) return;
-    ed.draft = clone(menuData); ed.tab = 0; edRender();
+    ed.draft = clone(menuData); ed.tab = /^#menu\/(supper|library)$/.test(location.hash) ? location.hash.slice(6) : 0; edRender();
     if (!menuData) status(ed.canWrite ? 'The database is empty. Copy the menu in to start.' : 'The menu hasn’t been set up yet.', 'err');
     else status(ed.canWrite ? 'Ready. Changes publish to the website automatically.' : 'View only. Your role can see the menu but not change it.', ed.canWrite ? '' : 'err');
     $('edSave').disabled = !ed.canWrite || !menuData;
@@ -885,6 +925,8 @@
     if (!d) { importBanner(main); return; }
     if (ed.canWrite && tidyCountries(d)) setTimeout(markDirty, 0);
     if (ed.tab !== 'supper' && ed.tab !== 'library' && ed.tab >= d.tabs.length) ed.tab = 0;
+    // keep the address and the sidebar in step with the editor's tab (Supper Club has its own menu link)
+    if (view === 'menu') { var wantH = ed.tab === 'supper' ? '#menu/supper' : '#menu'; if (location.hash !== wantH && (ed.tab === 'supper' || location.hash === '#menu/supper')) { history.replaceState(null, '', wantH); document.querySelectorAll('#app [data-view]').forEach(function (x) { var dv = x.getAttribute('data-view'); x.setAttribute('aria-current', dv === (ed.tab === 'supper' ? 'menu/supper' : 'menu') ? 'true' : 'false'); }); } }
     d.tabs.forEach(function (t, i) { var b = document.createElement('button'); b.type = 'button'; b.textContent = t.label || 'Untitled'; b.setAttribute('aria-current', i === ed.tab); b.onclick = function () { ed.tab = i; edRender(); }; side.appendChild(b); });
     var lb = document.createElement('button'); lb.type = 'button'; lb.className = 'ed-side-sup ed-side-lib'; lb.textContent = 'Item library'; lb.setAttribute('aria-current', ed.tab === 'library'); lb.onclick = function () { ed.tab = 'library'; edRender(); }; side.appendChild(lb);
     var sb2 = document.createElement('button'); sb2.type = 'button'; sb2.className = 'ed-side-sup'; sb2.textContent = 'Supper Club'; sb2.setAttribute('aria-current', ed.tab === 'supper'); sb2.onclick = function () { ed.tab = 'supper'; edRender(); }; side.appendChild(sb2);

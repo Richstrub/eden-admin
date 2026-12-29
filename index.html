@@ -14,8 +14,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/editor-base.css?v=20261229k">
-<link rel="stylesheet" href="css/staff.css?v=20261229p">
-<link rel="stylesheet" href="css/apple.css?v=20261030j">
+<link rel="stylesheet" href="css/staff.css?v=20261229r">
+<link rel="stylesheet" href="css/apple.css?v=20261229r">
 <link rel="stylesheet" href="css/motion.css?v=20261105a">
 <link rel="stylesheet" href="css/phone.css?v=20261127d">
 </head>
@@ -66,55 +66,62 @@
       <a class="sb-today" href="#home" data-view="home">Today <span class="sb-badge on" data-badge="today" hidden></span></a>
       <div class="sb-group">
         <p class="sb-g">Service</p>
-        <a href="#preshift" data-view="preshift">Pre-shift meeting</a>
-        <a href="#resources" data-view="resources">Resources</a>
-        <a href="#checklists" data-view="checklists">Checklists</a>
-        <a href="#checklists/edit" data-view="checklists/edit" data-mgr class="sb-sub">Edit checklists</a>
-        <a href="#eod" data-view="eod" data-mgr>End of day report</a>
-        <a href="#eod/past" data-view="eod/past" data-mgr class="sb-sub">Past reports</a>
-        <a href="#eod/download" data-view="eod/download" data-owner hidden class="sb-sub">Download reports</a>
-        <span class="sb-soon" title="Coming in a later phase">Reservations <small>Soon</small></span>
-      </div>
-      <div class="sb-group">
-        <p class="sb-g">Front of house</p>
-        <a href="#menu" data-view="menu" data-menu>Menu &amp; Supper Club</a>
-        <a href="#calendar" data-view="calendar">Calendar</a>
-        <a href="#catering" data-view="catering" data-mgr>Catering &amp; BEOs <span class="sb-badge" data-badge="catering" hidden></span></a>
-      </div>
-      <div class="sb-group">
-        <p class="sb-g">Kitchen &amp; bar</p>
+        <a href="#menu" data-view="menu" data-menu>Menu</a>
         <a href="#prep" data-view="prep" data-prep>Prep List</a>
+        <a href="#recipes" data-view="recipes">Recipes</a>
+        <a href="#menucosts" data-view="menucosts" data-mgr class="sb-sub">Menu costs</a>
+        <a href="#orders" data-view="orders">Ordering</a>
         <a href="#inventory" data-view="inventory" data-prep>Inventory <span class="sb-badge" data-badge="inventory" hidden></span></a>
         <a href="#inventory/food" data-view="inventory/food" data-prep class="sb-sub">Food</a>
         <a href="#inventory/beverages" data-view="inventory/beverages" data-prep class="sb-sub">Beverages</a>
         <a href="#inventory/dry" data-view="inventory/dry" data-prep class="sb-sub">Dry goods</a>
+        <a href="#preshift" data-view="preshift">Pre-Shift</a>
+        <a href="#checklists" data-view="checklists">Checklists</a>
+        <a href="#checklists/edit" data-view="checklists/edit" data-mgr class="sb-sub">Edit checklists</a>
+        <a href="#todo" data-view="todo">To-Do List</a>
+        <a href="#eod" data-view="eod" data-mgr>End of day report</a>
+        <a href="#eod/past" data-view="eod/past" data-mgr class="sb-sub">Past reports</a>
+        <a href="#eod/download" data-view="eod/download" data-owner hidden class="sb-sub">Download reports</a>
         <a href="#temps" data-view="temps" data-prep>Temperatures <span class="sb-badge" data-badge="temps" hidden></span></a>
-        <a href="#orders" data-view="orders">Ordering</a>
-        <a href="#recipes" data-view="recipes">Recipes</a>
-        <a href="#menucosts" data-view="menucosts" data-mgr>Menu costs</a>
+        <a href="#resources" data-view="resources">Resources</a>
+      </div>
+      <p class="sb-sec">Calendar</p>
+      <div class="sb-group">
+        <p class="sb-g">Calendar</p>
+        <a href="#calendar" data-view="calendar">Calendar</a>
+        <a href="#calendar/schedule" data-view="soon/schedule">Schedule</a>
+        <a href="#calendar/timeoff" data-view="soon/timeoff">Time off requests</a>
       </div>
       <div class="sb-group">
+        <p class="sb-g">Catering &amp; events</p>
+        <a href="#catering" data-view="catering" data-mgr>Events &amp; BEOs <span class="sb-badge" data-badge="catering" hidden></span></a>
+        <a href="#menu/supper" data-view="menu/supper" data-menu>Supper Club</a>
+      </div>
+      <p class="sb-sec">Office</p>
+      <div class="sb-group">
         <p class="sb-g">Team</p>
-        <a href="#schedule" data-view="schedule" data-mgr>Schedule <span class="sb-badge" data-badge="schedule" hidden></span></a>
+        <a href="#payroll" data-view="payroll/week" data-owner hidden>Payroll <span class="sb-badge" data-badge="payroll" hidden></span></a>
+        <a href="#payroll/past" data-view="payroll/past" data-owner hidden>Past Payroll</a>
         <a href="#employees" data-view="employees" data-mgr>Employees</a>
-        <a href="#reviews" data-view="reviews" data-mgr>Reviews <span class="sb-badge" data-badge="reviews" hidden></span></a>
         <a href="#employees/permissions" data-view="employees/permissions" data-owner hidden class="sb-sub">Permissions</a>
+        <a href="#reviews" data-view="reviews" data-mgr>Employee Reviews <span class="sb-badge" data-badge="reviews" hidden></span></a>
+        <a href="#schedule" data-view="schedule" data-mgr>Edit the schedule <span class="sb-badge" data-badge="schedule" hidden></span></a>
         <a href="team/" target="_blank" rel="noopener">Staff page &amp; board <span aria-hidden="true">&#8599;</span></a>
       </div>
       <div class="sb-group">
-        <p class="sb-g">Office</p>
+        <p class="sb-g">Communications</p>
         <a href="#email" data-view="email" data-mailer hidden>Business email <span class="sb-badge" data-badge="email" hidden></span></a>
-        <a href="#promo" data-view="promo" data-mgr>Promotional emails</a>
+        <a href="#promo" data-view="promo" data-mgr>Promotional email</a>
       </div>
       <div class="sb-group" data-owner hidden>
-        <p class="sb-g">Owner</p>
-        <a href="#financials" data-view="payroll/overview">Financials</a>
-        <a href="#payroll" data-view="payroll/week" class="sb-sub">Payroll <span class="sb-badge" data-badge="payroll" hidden></span></a>
-        <a href="#payroll/past" data-view="payroll/past" class="sb-sub">Past payroll</a>
-        <a href="#financials/products" data-view="payroll/products" class="sb-sub">Product sales</a>
+        <p class="sb-g">Financials</p>
+        <a href="#financials" data-view="payroll/overview">Overview</a>
+        <a href="#financials/invoices" data-view="soon/invoices">Invoices</a>
+        <a href="#financials/products" data-view="payroll/products">Product Sales</a>
+        <a href="#financials/pnl" data-view="soon/pnl">Profit and Loss</a>
       </div>
+      <p class="sb-sec" data-owner hidden>Website</p>
       <div class="sb-group" data-owner hidden>
-        <p class="sb-g">Website</p>
         <a href="#analytics" data-view="analytics">Analytics &amp; History</a>
         <a href="#analytics/logins" data-view="analytics/logins" class="sb-sub">Staff logins</a>
         <a href="#partners" data-view="partners">Partner stories</a>
@@ -161,6 +168,7 @@
   <section class="view inv" id="viewInventory" hidden></section>
   <section class="view temps" id="viewTemps" hidden></section>
   <section class="view todo" id="viewTodo" hidden></section>
+  <section class="view soon" id="viewSoon" hidden></section>
   <section class="view recipes" id="viewRecipes" hidden></section>
   <section class="view menucosts" id="viewMenuCosts" hidden></section>
   <section class="view calendar" id="viewCalendar" hidden></section>
@@ -217,7 +225,7 @@
 <script src="js/perms.js?v=20261017a"></script>
 <script src="js/preshift.js?v=20261017a"></script>
 <script src="js/account.js?v=20261104a"></script>
-<script src="js/staff.js?v=20261229m"></script>
+<script src="js/staff.js?v=20261229r"></script>
 <script src="js/ed-grow.js?v=20261018a"></script>
 <script src="js/phone.js?v=20261127c"></script>
 </body>
