@@ -242,6 +242,13 @@
     else renderGrid();
   }
   function renderHead() {
+    if (S.mode === 'timeoff') {   // Calendar → Time off requests: just the requests, no week tools
+      S.head.innerHTML = '';
+      var np = pendingCount();
+      S.head.appendChild(h('div', { cls: 'sc-titlebar' }, [h('div', null, [h('p', { cls: 'sc-eyebrow', text: 'Calendar' }), h('h1', { cls: 'sc-week', text: 'Time off requests' }),
+        h('p', { cls: 'sc-barnote', text: np ? np + ' waiting for you' : 'Nothing waiting' })])]));
+      return;
+    }
     if (S.mode === 'people') {
       S.head.innerHTML = '';
       var n = S.employees.filter(function (e) { return e.active !== false; }).length;
@@ -862,8 +869,9 @@
     show: function (ctx) {
       var first = !S.ctx; S.ctx = ctx;
       if (S.el !== ctx.el) { S.el = ctx.el; S.built = false; }
-      S.mode = ctx.mode === 'people' ? 'people' : 'schedule';
-      if (S.mode === 'people') S.tab = 'people'; else if (S.tab === 'people') S.tab = 'grid';
+      S.mode = ctx.mode === 'people' ? 'people' : ctx.mode === 'timeoff' ? 'timeoff' : 'schedule';
+      if (S.mode === 'people') S.tab = 'people'; else if (S.mode === 'timeoff') { S.tab = 'timeoff'; if (!first && !S.missing) { loadRequests().then(render); return; } }
+      else if (S.tab === 'people' || S.tab === 'timeoff') S.tab = 'grid';
       if (first || S.missing) load(); else render();
     },
     summary: function (client) {

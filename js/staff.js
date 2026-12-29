@@ -136,12 +136,12 @@
   }
 
   /* ---------------- pages: Home, Menu, Schedule ---------------- */
-  var VIEWS = { soon: 'viewSoon', home: 'viewHome', menu: 'viewMenu', schedule: 'viewSchedule', prep: 'viewPrep', inventory: 'viewInventory', todo: 'viewTodo', recipes: 'viewRecipes', menucosts: 'viewMenuCosts', calendar: 'viewCalendar', analytics: 'viewAnalytics', catering: 'viewCatering', payroll: 'viewPayroll', preshift: 'viewPreshift', resources: 'viewResources', orders: 'viewOrders', checklists: 'viewChecklists', eod: 'viewEod', email: 'viewEmail', promo: 'viewPromo', employees: 'viewEmployees', partners: 'viewPartners', temps: 'viewTemps', reviews: 'viewReviews' };
+  var VIEWS = { schedview: 'viewSchedView', timeoff: 'viewTimeoff', soon: 'viewSoon', home: 'viewHome', menu: 'viewMenu', schedule: 'viewSchedule', prep: 'viewPrep', inventory: 'viewInventory', todo: 'viewTodo', recipes: 'viewRecipes', menucosts: 'viewMenuCosts', calendar: 'viewCalendar', analytics: 'viewAnalytics', catering: 'viewCatering', payroll: 'viewPayroll', preshift: 'viewPreshift', resources: 'viewResources', orders: 'viewOrders', checklists: 'viewChecklists', eod: 'viewEod', email: 'viewEmail', promo: 'viewPromo', employees: 'viewEmployees', partners: 'viewPartners', temps: 'viewTemps', reviews: 'viewReviews' };
   // where each page sits in the menu (shown at the top of the page) and its browser-tab title
   var PAGES = { soon: ['', ''], home: ['', 'Today'], menu: ['Service', 'Menu'], prep: ['Service', 'Prep List'], recipes: ['Service', 'Recipes'], menucosts: ['Service', 'Menu costs'],
     orders: ['Service', 'Ordering'], inventory: ['Office', 'Inventory'], preshift: ['Service', 'Pre-Shift'], checklists: ['Service', 'Checklists'], todo: ['Service', 'To-Do List'],
     eod: ['Service', 'End of day report'], temps: ['Service', 'Temperatures'], resources: ['Service', 'Resources'],
-    calendar: ['Calendar', 'Calendar'], catering: ['Catering & events', 'Events & BEOs'],
+    calendar: ['Calendar', 'Calendar'], schedview: ['Calendar', 'Schedule'], timeoff: ['Calendar', 'Time off requests'], catering: ['Catering & events', 'Events & BEOs'],
     payroll: ['Team', 'Payroll'], employees: ['Team', 'Employees'], reviews: ['Team', 'Employee Reviews'], schedule: ['Team', 'Edit the schedule'],
     email: ['Communications', 'Business email'], promo: ['Communications', 'Promotional email'],
     analytics: ['Website', 'Analytics & History'], partners: ['Website', 'Partner stories'] };
@@ -191,7 +191,8 @@
     var v = (location.hash || '').replace(/^#/, ''), sub = '';
     if (v === 'history') v = 'analytics/history';   // History now lives under Analytics
     // pages in the new menu that are still being built
-    var SOON_OF = { 'calendar/schedule': 'schedule', 'calendar/timeoff': 'timeoff', 'financials/invoices': 'invoices', 'financials/pnl': 'pnl' };
+    var SOON_OF = { 'financials/invoices': 'invoices', 'financials/pnl': 'pnl' };
+    if (v === 'calendar/schedule') v = 'schedview'; else if (v === 'calendar/timeoff') v = 'timeoff';
     if (SOON_OF[v]) { sub = SOON_OF[v]; v = 'soon'; }
     var menuTab = null;   // #menu/supper and #menu/library open the menu editor on that tab
     if (v === 'menu/supper' || v === 'menu/library') { menuTab = v.slice(5); v = 'menu'; }
@@ -212,7 +213,7 @@
     var mailArg = '';
     if (v.indexOf('email/') === 0) { mailArg = v.slice(6); v = 'email'; }   // back from connecting a mailbox with Google
     if (!VIEWS[v] || ((v === 'schedule' || v === 'catering') && !isMgr()) || (v === 'menu' && role === 'scheduler') || ((v === 'prep' || v === 'inventory' || v === 'temps') && !canPrep()) || ((v === 'analytics' || v === 'payroll' || v === 'partners') && role !== 'owner') || (v === 'email' && !canMail()) || (v === 'eod' && !isMgr()) || (v === 'promo' && !isMgr()) || (v === 'employees' && !isMgr()) || (v === 'reviews' && !isMgr()) || (v === 'menucosts' && !isMgr()) || (SECT && SECT_OF[v] && SECT[SECT_OF[v]] === false)) { v = 'home'; sub = ''; }
-    var want = v === 'soon' ? '#' + Object.keys(SOON_OF).filter(function (k) { return SOON_OF[k] === sub; })[0] : v === 'menu' && menuTab ? '#menu/' + menuTab : v === 'payroll' ? (sub === 'overview' ? '#financials' : sub === 'products' ? '#financials/products' : sub === 'rates' ? '#payroll/rates' : sub === 'past' ? '#payroll/past' : '#payroll') : '#' + v + (sub ? '/' + sub : '');
+    var want = v === 'schedview' ? '#calendar/schedule' : v === 'timeoff' ? '#calendar/timeoff' : v === 'soon' ? '#' + Object.keys(SOON_OF).filter(function (k) { return SOON_OF[k] === sub; })[0] : v === 'menu' && menuTab ? '#menu/' + menuTab : v === 'payroll' ? (sub === 'overview' ? '#financials' : sub === 'products' ? '#financials/products' : sub === 'rates' ? '#payroll/rates' : sub === 'past' ? '#payroll/past' : '#payroll') : '#' + v + (sub ? '/' + sub : '');
     if (want !== location.hash) history.replaceState(null, '', want);
     if (view === 'analytics' && v !== 'analytics' && window.EdenAnalytics) window.EdenAnalytics.hide();
     if (view === 'payroll' && v !== 'payroll' && window.EdenPayroll) window.EdenPayroll.hide();
@@ -238,6 +239,8 @@
     closeDrawer();
     paintBack();
     if (v === 'soon') { status(''); paintSoon(sub); }
+    if (v === 'schedview') { status(''); if (window.EdenCalView) window.EdenCalView.schedule({ sb: sb, el: $('viewSchedView'), status: status, isMgr: isMgr() }); }
+    if (v === 'timeoff') { status(''); if (window.EdenCalView) window.EdenCalView.timeoff({ sb: sb, el: $('viewTimeoff'), status: status, isMgr: isMgr(), role: role, user: session && session.user }); }
     if (v === 'menu') {
       if (menuTab) { ed.tab = menuTab; if (menuOpened) edRender(); }
       else if (ed.tab === 'supper' && location.hash === '#menu') { ed.tab = 0; if (menuOpened) edRender(); }
