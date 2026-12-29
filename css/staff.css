@@ -4073,3 +4073,8 @@ body.rp-open{overflow:hidden}
 .sb-sec[hidden]{display:none}
 .view.soon{padding:32px 40px;max-width:760px}
 .soon-note{margin-top:18px;padding:14px 16px;border:1px dashed var(--line);color:var(--stone,#6b655c)}
+/* Menu costs: sortable column headings */
+.mc-sort{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-transform:inherit;letter-spacing:inherit;white-space:nowrap}
+.mc-sort:hover{color:var(--ember)}
+.mc-sort.on{color:var(--ember);font-weight:600}
+th.num .mc-sort{text-align:right}

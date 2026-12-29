@@ -415,12 +415,41 @@
       var groups = [];
       if (P.sort === 'menu') rs.forEach(function (r) { var gk = r.tabLabel + ' · ' + r.group, last = groups[groups.length - 1]; if (!last || last.k !== gk) groups.push(last = { k: gk, tab: r.tabLabel, group: r.group, rows: [] }); last.rows.push(r); });
       else groups.push({ k: 'sorted', tab: '', group: P.sort === 'pct' ? 'Highest cost % first' : 'Lowest profit first', rows: rs });
+      // click a column heading to sort every section by it (again to reverse, a third time for menu order)
+      var COLS = [['name', 'Item', ''], ['price', 'Price', 'num'], ['cost', 'Cost', 'num'], ['pct', 'Cost %', 'num'], ['profit', 'Profit', 'num'], ['from', 'Made from', '']];
+      var colVal = function (r, k) {
+        if (k === 'name') return String(r.name || '').toLowerCase();
+        if (k === 'price') return r.price || null;
+        if (k === 'cost') return r.cost;
+        if (k === 'pct') return r.pct;
+        if (k === 'profit') return r.cost != null && r.price ? r.price - r.cost : null;
+        return (r.parts || []).map(function (p) { return p.label; }).join(', ').toLowerCase() || null;
+      };
+      var byCol = function (rows) {
+        var c = P.col; if (!c) return rows;
+        return rows.slice().sort(function (a, b) {
+          var x = colVal(a, c.k), y = colVal(b, c.k);
+          if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;   // blanks last either way
+          var d = typeof x === 'string' ? x.localeCompare(y) : x - y; return c.dir === 'desc' ? -d : d;
+        });
+      };
+      var headCell = function (c) {
+        var on = P.col && P.col.k === c[0], dir = on ? P.col.dir : '';
+        var b = h('button', { type: 'button', cls: 'mc-sort' + (on ? ' on' : ''), text: c[1] + (on ? (dir === 'asc' ? ' ▲' : ' ▼') : ''), title: 'Sort by ' + c[1].toLowerCase(), on: { click: function () {
+          if (!on) P.col = { k: c[0], dir: c[0] === 'name' || c[0] === 'from' ? 'asc' : 'desc' };
+          else if (P.col.dir === (c[0] === 'name' || c[0] === 'from' ? 'asc' : 'desc')) P.col = { k: c[0], dir: P.col.dir === 'asc' ? 'desc' : 'asc' };
+          else P.col = null;
+          paintList();
+        } } });
+        return h('th', { cls: c[2], 'aria-sort': on ? (dir === 'asc' ? 'ascending' : 'descending') : 'none' }, b);
+      };
       groups.forEach(function (g) {
+        g.rows = byCol(g.rows);
         var costed = g.rows.filter(function (r) { return r.pct != null; }), gp = costed.length ? costed.reduce(function (a, r) { return a + r.cost; }, 0) / costed.reduce(function (a, r) { return a + r.price; }, 0) : null;
         var det = h('details', { cls: 'mc-grp', open: P.open[g.k] !== false ? true : null }, [
           h('summary', null, [h('span', { cls: 'mc-gt' }, [g.tab ? h('small', { text: g.tab }) : null, h('b', { text: g.group || 'Items' })]), h('span', { cls: 'mc-gs', text: g.rows.length + (g.rows.length === 1 ? ' item' : ' items') + (gp != null ? ' · ' + pct(gp) + ' cost' : '') })]),
           h('div', { cls: 'fn-tblw' }, [h('table', { cls: 'fn-tbl mc-tbl' }, [
-            h('thead', null, [h('tr', null, [h('th', { text: 'Item' }), h('th', { cls: 'num', text: 'Price' }), h('th', { cls: 'num', text: 'Cost' }), h('th', { cls: 'num', text: 'Cost %' }), h('th', { cls: 'num', text: 'Profit' }), h('th', { text: 'Made from' })])]),
+            h('thead', null, [h('tr', null, COLS.map(headCell))]),
             h('tbody', null, g.rows.map(function (r) {
               var over = r.pct != null && r.pct > r.target;
               return h('tr', { cls: r.cost == null ? 'mc-none' : '' }, [
