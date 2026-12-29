@@ -672,7 +672,11 @@
     }
     var removed = S.hasRemoved ? S.employees.filter(function (e) { return e.removed_at; }) : [];
     var list = S.employees.filter(function (e) { return !(S.hasRemoved && e.removed_at); }).sort(function (a, b) { return (!a.name) - (!b.name) || (a.active === false) - (b.active === false) || (a.name || '').localeCompare(b.name || ''); });
-    var heads = ['Name', 'Mobile number'].concat(S.hasEmail ? ['Email (login)'] : []).concat(['Position']).concat(S.hasAccess ? ['Permissions'] : []).concat(S.hasEmail ? ['Login'] : []).concat(['On schedule', '']);
+    // the Owner opens a person to see and change their pay too (Pay rates now live here)
+    var PAY = isOwner() && window.EdenPayroll && window.EdenPayroll.people ? window.EdenPayroll.people : null;
+    if (PAY && !S.payReady) { S.payReady = PAY.load(S.ctx).then(function () { S.payDone = true; render(); }); }
+    S.openEmp = S.openEmp || {};
+    var heads = (PAY ? [''] : []).concat(['Name', 'Mobile number']).concat(S.hasEmail ? ['Email (login)'] : []).concat(['Position']).concat(S.hasAccess ? ['Permissions'] : []).concat(S.hasEmail ? ['Login'] : []).concat(['On schedule', '']);
     var table = h('table', { cls: 'sc-ptable' }, [h('thead', null, h('tr', null, heads.map(function (t) { return h('th', { text: t }); })))]);
     var tb = h('tbody');
     var dl = h('datalist', { id: 'scPosList' }, positions().map(function (p) { return h('option', { value: p }); }));
@@ -733,6 +737,12 @@
           : h('span', { cls: 'sc-login none', text: '\u2013' });
       }
       var cells = [h('td', null, inp('name', { placeholder: 'Full name' })), h('td', null, [ph, bad])];
+      if (PAY) {
+        var isOpen = !!S.openEmp[e.id];
+        var tg = h('button', { type: 'button', cls: 'sc-open' + (isOpen ? ' on' : ''), 'aria-expanded': isOpen ? 'true' : 'false', 'aria-label': (isOpen ? 'Close ' : 'Open ') + (e.name || 'this employee') + '’s pay', title: isOpen ? 'Close' : 'Pay and payroll details', text: '›' });
+        tg.addEventListener('click', function () { if (S.openEmp[e.id]) delete S.openEmp[e.id]; else S.openEmp[e.id] = 1; render(); });
+        cells.unshift(h('td', { cls: 'sc-opentd' }, tg));
+      }
       if (S.hasEmail) cells.push(h('td', null, em));
       cells.push(h('td', null, inp('position', { list: 'scPosList', placeholder: 'e.g. Server' })));
       if (S.hasAccess) {
@@ -745,12 +755,22 @@
       }
       if (S.hasEmail) cells.push(h('td', null, login));
       cells.push(h('td', { cls: 'c' }, act), h('td', { cls: 'r' }, del));
-      tb.appendChild(h('tr', { cls: 'sc-prow' + (e.active === false ? ' inactive' : '') }, cells));
+      var tr = h('tr', { cls: 'sc-prow' + (e.active === false ? ' inactive' : '') + (PAY && S.openEmp[e.id] ? ' is-open' : '') }, cells);
+      if (PAY) tr.addEventListener('click', function (ev) { if (ev.target.closest('input,select,button,a,textarea,label')) return; if (S.openEmp[e.id]) delete S.openEmp[e.id]; else S.openEmp[e.id] = 1; render(); });
+      tb.appendChild(tr);
+      if (PAY && S.openEmp[e.id]) {
+        var dtd = h('td', { colspan: String(heads.length), cls: 'sc-paytd' });
+        if (!String(e.name || '').trim()) dtd.appendChild(h('p', { cls: 'sc-help', text: 'Type their name first, then their pay can be saved.' }));
+        else if (S.payReady && !S.payDone) { dtd.appendChild(h('p', { cls: 'sc-help', text: 'Loading pay…' })); S.payReady.then(function () { S.payDone = true; }); }
+        else dtd.appendChild(PAY.fields(S.ctx, e));
+        tb.appendChild(h('tr', { cls: 'sc-payrow' }, dtd));
+      }
     });
     table.appendChild(tb);
     wrap.appendChild(dl);
     if (list.length) wrap.appendChild(h('div', { cls: 'sc-scroll' }, table));
     else wrap.appendChild(h('p', { cls: 'sc-empty', text: 'No employees yet. Add them here, or fill in the spreadsheet and import it.' }));
+    if (PAY && S.payDone) wrap.appendChild(PAY.extras(S.ctx));
     if (!S.hasRemoved) wrap.appendChild(h('p', { cls: 'sc-help', text: 'To take people off the roster but keep their payroll and review history, run supabase/employee-remove.sql in Supabase once. Until then, Remove deletes them for good (with their pay rates and reviews).' }));
     if (removed.length) {
       var det = h('details', { cls: 'sc-removed' }, [h('summary', { text: 'Removed employees (' + removed.length + ')' })]);

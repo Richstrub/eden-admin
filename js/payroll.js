@@ -516,7 +516,7 @@
   }
   function saveRate(id) {
     var r = P.rates[id];
-    if (P.refs.rcharts && P.refs.rcharts.isConnected && P.sub === 'rates') { P.refs.rcharts.innerHTML = ''; P.refs.rcharts.appendChild(ratesCharts(P.emps.filter(function (e) { return e.active !== false || P.rates[e.id]; }))); }
+    if (P.refs.rcharts && P.refs.rcharts.isConnected) { P.refs.rcharts.innerHTML = ''; P.refs.rcharts.appendChild(ratesCharts(P.emps.filter(function (e) { return e.active !== false || P.rates[e.id]; }))); }
     var row = { emp: id, pay_type: r.pay_type || 'hourly', rate: r.rate == null ? null : r2(r.rate), weekly_salary: r.weekly_salary == null ? null : r2(r.weekly_salary), tip_eligible: !!r.tip_eligible, notes: r.notes || '' };
     if (P.k401) row.k401 = !!r.k401;
     if (P.v2) Object.assign(row, { kitchen_rate: r.kitchen_rate == null ? null : r2(r.kitchen_rate), commission: !!r.commission, payroll_id: r.payroll_id || '', payroll_name: r.payroll_name || '', square_name: r.square_name || '' });
@@ -536,7 +536,6 @@
       h('a', { href: '#financials', 'data-sub': 'overview', text: 'Overview' }),
       h('a', { href: '#payroll', 'data-sub': 'week', text: 'Weekly payroll' }),
       h('a', { href: '#payroll/past', 'data-sub': 'past', text: 'Past payroll' }),
-      h('a', { href: '#payroll/rates', 'data-sub': 'rates', text: 'Pay rates' }),
       h('a', { href: '#financials/products', 'data-sub': 'products', text: 'Product sales' })
     ]);
     wrap.appendChild(h('div', { cls: 'an-head' }, [h('div', null, [h('p', { cls: 'sc-eyebrow', text: 'Owner only' }), h('h1', { cls: 'sc-week', text: 'Financials' })]), tabs]));
@@ -904,7 +903,7 @@
         under.length ? 'Still under the ' + dollars(INV.sutaBase) + ' state wage base this week: ' + under.map(function (p) { return p.name + ' (' + money(p.before) + ' paid so far' + (p.capsNow ? ', reaches the base this week' : '') + ')'; }).join('; ') + '. Everyone else paid this week has passed it, so their pay adds nothing to unemployment.'
           : 'Everyone paid this week has passed the ' + dollars(INV.sutaBase) + ' state wage base, so unemployment adds nothing this week.',
         ' Pay so far this year is ' + seed().src + ', plus each payroll week since.' + (U.missing.length ? ' ' + U.missing.length + (U.missing.length === 1 ? ' week since then hasn’t' : ' weeks since then haven’t') + ' been opened yet (' + U.missing.map(wkLabel).join(', ') + '), so ' + (U.missing.length === 1 ? 'it isn’t' : 'they aren’t') + ' counted: open ' + (U.missing.length === 1 ? 'it' : 'them') + ' once to include ' + (U.missing.length === 1 ? 'it' : 'them') + '.' : '')]));
-      box.appendChild(h('p', { cls: 'pr-schednote', text: 'Rates from ' + (INV.source || 'the last invoice') + '; change them under Pay rates when a new invoice or New York’s yearly rate notice changes them.' + (INV_TABLE ? '' : ' (Run supabase/payroll-invoice.sql to save rate changes and 401(k) settings.)') }));
+      box.appendChild(h('p', { cls: 'pr-schednote', text: 'Rates from ' + (INV.source || 'the last invoice') + '; change them on Employees (bottom of the page) when a new invoice or New York’s yearly rate notice changes them.' + (INV_TABLE ? '' : ' (Run supabase/payroll-invoice.sql to save rate changes and 401(k) settings.)') }));
     }
   }
 
@@ -2008,7 +2007,7 @@
       grid.appendChild(h('div', { cls: 'pr-dcard' }, [
         h('div', { cls: 'pr-dhead' }, [h('b', { text: i.name }), h('small', { text: [pc.id, rateText(i), i.tip_eligible ? 'Tip pool' : '', i.commission ? 'Commission' : ''].filter(Boolean).join(' · ') })]),
         h('table', null, [h('tbody', null, rows)]),
-        L.warn ? h('p', { cls: 'pr-warn', text: L.warn + ' — see Pay rates' }) : null
+        L.warn ? h('p', { cls: 'pr-warn', text: L.warn + ' — see Employees' }) : null
       ]));
     });
     box.appendChild(grid);
@@ -2035,7 +2034,7 @@
       if (x.tipd) x.tipd.forEach(function (el, i) { el.textContent = L.tipDays[i] ? money(L.tipDays[i]) : ''; el.title = L.tipDays[i] ? 'Tips for ' + DAYS[i] + ': ' + hrs(L.days[i]) + ' h × ' + money(c.D[i].pool / (c.tipHrs[i] || 1)) + '/h' : ''; });
       x.tips.title = L.tips ? money(L.tipsCard) + ' credit card + ' + money(L.tipsCash) + ' cash' : '';
       x.gross.textContent = money(L.gross);
-      x.warn.textContent = L.warn ? L.warn + ' — see Pay rates' : '';
+      x.warn.textContent = L.warn ? L.warn + ' — see Employees' : '';
       if (x.ktotal) { x.ktotal.textContent = hrs(L.kit); x.kpay.textContent = L.kit ? money(L.kitPay) : '–'; }
       if (x.ntotal) { x.ntotal.textContent = hrs(L.nt); x.npay.textContent = L.nt ? money(L.ntPay) : '–'; }
     });
@@ -2375,7 +2374,7 @@
       var wnote = h('small');
       var showWage = function () {
         var w = Object.keys(p.wages), r = P.rates[p.emp] || {}, mine = r.rate == null ? null : r2(r.rate).toFixed(2);
-        wnote.textContent = [Object.keys(p.jobs).join(', '), w.length ? 'Square wage $' + w.join(', $') + (p.emp && mine && w.indexOf(mine) < 0 ? ' (Pay rates: $' + mine + ')' : '') : ''].filter(Boolean).join(' · ');
+        wnote.textContent = [Object.keys(p.jobs).join(', '), w.length ? 'Square wage $' + w.join(', $') + (p.emp && mine && w.indexOf(mine) < 0 ? ' (Employees: $' + mine + ')' : '') : ''].filter(Boolean).join(' · ');
       };
       sel.addEventListener('change', function () { p.emp = sel.value; p.picked = true; tr.classList.toggle('pr-unm', !p.emp); showWage(); });
       var pool = h('input', { type: 'checkbox', 'aria-label': n + ' is in the tip pool' });
@@ -2597,7 +2596,7 @@
       var range = weekLabel(P.week);   // e.g. Oct 11 – 17, 2026: the sheet's tab and the file's name
       X.utils.book_append_sheet(wb, ws, range.replace(/[\\\/?*\[\]:]/g, '-').slice(0, 31));
       done(wb, 'Eden Hospitality Hours ' + range.replace(/\s*–\s*/g, '-') + '.xlsx');   // plain hyphen: some browsers drop names with a dash
-      if (warn.length) status('Add a payroll company ID in Pay rates for: ' + warn.join(', ') + '.', 'err');
+      if (warn.length) status('Add a payroll company ID on Employees for: ' + warn.join(', ') + '.', 'err');
       else { var ch = rateChanged(); if (ch.length) status('This week was finalized with older pay rates for ' + ch.join(', ') + '. To use the current rates, Reopen the week, Finalize it again, then download or email it again.', 'err'); }
     }, function () { status('Couldn’t load the spreadsheet tool. Check your connection and try again.', 'err'); });
   }
@@ -2746,11 +2745,94 @@
 
   window.addEventListener('beforeunload', function (e) { if (P.t) { saveWeek(); e.preventDefault(); e.returnValue = ''; } });
 
+  /* ---------------- Employees page: each person's pay (Owner only) ----------------
+     Team → Employees shows everyone's details in one place; for the Owner, opening a person adds their pay:
+     how they're paid, rate, kitchen rate, tip pool, commission, 401(k), payroll company ID and name, notes.
+     The payroll company's invoice rates and the rate charts sit at the bottom of that page. */
+  var PEOPLE = { p: null };
+  function peopleLoad(ctx, force) {
+    if (!P.ctx || P.ctx.el !== P.el) P.ctx = ctx;   // payroll's own page sets its ctx again when it opens
+    if (PEOPLE.p && !force) return PEOPLE.p;
+    PEOPLE.p = Promise.all([
+      ctx.sb.from('employees').select('*').order('name'),
+      ctx.sb.from('pay_rates').select('*'),
+      ctx.sb.from('payroll_settings').select('invoice').eq('id', 1).maybeSingle()
+    ]).then(function (res) {
+      setInvoice(res[2]);
+      if (res[1].error) { PEOPLE.err = isMissing(res[1].error) ? 'Payroll isn’t set up yet: run supabase/payroll.sql in Supabase.' : 'Couldn’t load pay rates.'; return false; }
+      PEOPLE.err = '';
+      P.emps = (res[0].data || []).filter(function (e) { return String(e.name || '').trim(); });
+      P.rates = {}; (res[1].data || []).forEach(function (r) { P.rates[r.emp] = r; });
+      P.v2 = !(res[1].data || []).length || 'kitchen_rate' in res[1].data[0];
+      P.k401 = !!(res[1].data || []).length && 'k401' in res[1].data[0];
+      return true;
+    }, function () { PEOPLE.p = null; PEOPLE.err = 'Couldn’t load pay rates. Check your connection.'; return false; });
+    return PEOPLE.p;
+  }
+  function peopleFields(ctx, e) {   // one person's pay, as labelled fields
+    P.ctx = P.ctx || ctx;
+    if (PEOPLE.err) return h('p', { cls: 'pr-err', text: PEOPLE.err });
+    if (!P.emps.some(function (x) { return x.id === e.id; })) P.emps.push(e);
+    var r = P.rates[e.id] || (P.rates[e.id] = { emp: e.id, pay_type: 'hourly', rate: null, weekly_salary: null, tip_eligible: false, notes: '' });
+    var type = h('select', { 'aria-label': e.name + ' pay type' }, [h('option', { value: 'hourly', text: 'Hourly' }), h('option', { value: 'salary', text: 'Salary' })]);
+    type.value = r.pay_type || 'hourly';
+    var amt = h('input', { type: 'text', inputmode: 'decimal', cls: 'pr-money', 'aria-label': e.name + ' pay amount' });
+    var unit = h('span', { cls: 'pr-unit' });
+    var sync = function () { var sal = type.value === 'salary'; var v = sal ? r.weekly_salary : r.rate; amt.value = v == null ? '' : r2(v).toFixed(2); unit.textContent = sal ? 'per week' : 'per hour'; rl.textContent = sal ? 'Weekly salary' : 'Hourly rate'; };
+    var rl = h('span', { cls: 'ep-k' });
+    type.addEventListener('change', function () { r.pay_type = type.value; sync(); saveRate(e.id); });
+    amt.addEventListener('change', function () { var v = numIn(amt.value); if (v != null && v < 0) v = null; if (type.value === 'salary') r.weekly_salary = v; else r.rate = v; amt.value = v == null ? '' : r2(v).toFixed(2); saveRate(e.id); });
+    var krate = h('input', { type: 'text', inputmode: 'decimal', cls: 'pr-money', value: r.kitchen_rate == null ? '' : r2(r.kitchen_rate).toFixed(2), placeholder: '–', 'aria-label': e.name + ' kitchen rate per hour', disabled: !P.v2 });
+    krate.addEventListener('change', function () { var v = numIn(krate.value); r.kitchen_rate = v == null || v < 0 ? null : v; krate.value = r.kitchen_rate == null ? '' : r2(r.kitchen_rate).toFixed(2); saveRate(e.id); });
+    var tip = h('input', { type: 'checkbox', 'aria-label': e.name + ' shares the tip pool' }); tip.checked = !!r.tip_eligible;
+    tip.addEventListener('change', function () { r.tip_eligible = tip.checked; saveRate(e.id); });
+    var comm = h('input', { type: 'checkbox', 'aria-label': e.name + ' is paid commission', disabled: !P.v2 }); comm.checked = !!r.commission;
+    comm.addEventListener('change', function () { r.commission = comm.checked; saveRate(e.id); });
+    var k4 = h('input', { type: 'checkbox', disabled: !P.k401, 'aria-label': e.name + ' contributes to the 401(k)', title: P.k401 ? '' : 'Run supabase/payroll-invoice.sql first' }); k4.checked = !!r.k401;
+    k4.addEventListener('change', function () { r.k401 = k4.checked; saveRate(e.id); });
+    var pc = payco(e.id);
+    var pid = h('input', { type: 'text', cls: 'pr-pid', value: r.payroll_id || '', placeholder: pc.auto ? pc.id : 'ID', 'aria-label': e.name + ' payroll company ID', disabled: !P.v2 });
+    var pname = h('input', { type: 'text', cls: 'pr-note', value: r.payroll_name || '', placeholder: pc.auto ? pc.name : 'Last, First', 'aria-label': e.name + ' name on the payroll company sheet', disabled: !P.v2 });
+    pid.addEventListener('change', function () { r.payroll_id = pid.value.trim(); if (!r.payroll_name && pc.auto && r.payroll_id === pc.id) r.payroll_name = pc.name; saveRate(e.id); });
+    pname.addEventListener('change', function () { r.payroll_name = pname.value.trim(); if (!r.payroll_id && pc.auto) r.payroll_id = pc.id; saveRate(e.id); });
+    var notes = h('input', { type: 'text', cls: 'pr-note', value: r.notes || '', placeholder: 'e.g. tip credit, start date', 'aria-label': e.name + ' pay notes' });
+    notes.addEventListener('change', function () { r.notes = notes.value; saveRate(e.id); });
+    sync();
+    var line = function (k, kids, hint) { return h('label', { cls: 'ep-line' }, [typeof k === 'string' ? h('span', { cls: 'ep-k', text: k }) : k, h('span', { cls: 'ep-v' }, kids), hint ? h('small', { cls: 'ep-hint', text: hint }) : null]); };
+    var chk = function (box, text) { return h('label', { cls: 'ep-chk' }, [box, h('span', { text: text })]); };
+    return h('div', { cls: 'ep-pay' }, [
+      h('div', { cls: 'ep-col' }, [
+        h('h4', { cls: 'ep-h', text: 'Pay' }),
+        line('Paid', [type]),
+        line(rl, [h('span', { cls: 'pr-dollar' }, ['$', amt]), unit]),
+        line('Kitchen rate', [h('span', { cls: 'pr-dollar' }, ['$', krate]), h('span', { cls: 'pr-unit', text: 'per hour' })], 'Adds a Kitchen line to their timesheet at this rate, outside the tip pool.'),
+        h('div', { cls: 'ep-chks' }, [chk(tip, 'Tip pool'), chk(comm, 'Commission'), chk(k4, '401(k)')])
+      ]),
+      h('div', { cls: 'ep-col' }, [
+        h('h4', { cls: 'ep-h', text: 'Payroll company' }),
+        line('Employee ID', [pid], pc.auto && !r.payroll_id ? 'Matched from the payroll company sheet: type it to save it.' : !pc.id && e.active !== false ? 'Not on the payroll company sheet yet.' : ''),
+        line('Name on their sheet', [pname]),
+        line('Notes', [notes]),
+        r.square_name ? line('Square name', [h('span', { text: r.square_name })]) : null
+      ])
+    ]);
+  }
+  function peopleExtras(ctx) {   // bottom of the Employees page: rate charts and the payroll company's invoice rates
+    P.ctx = P.ctx || ctx;
+    if (PEOPLE.err) return h('div');
+    var emps = P.emps.filter(function (e) { return e.active !== false || P.rates[e.id]; });
+    P.refs.rcharts = h('div'); P.refs.rcharts.appendChild(ratesCharts(emps));
+    return h('section', { cls: 'ep-extras' }, [h('h2', { cls: 'fn-h', text: 'Pay rates' }), P.refs.rcharts, invoiceRates(),
+      h('p', { cls: 'pr-fine', text: 'Pay changes save as you go and apply to weeks that aren’t finalized yet. Only you (the Owner) can see pay.' })]);
+  }
+
   window.EdenPayroll = {
+    people: { load: peopleLoad, fields: peopleFields, extras: peopleExtras },
     show: function (ctx) {
       P.ctx = ctx;
       if (P.el !== ctx.el || !ctx.el.firstChild) { P.el = ctx.el; shell(); }
-      var sub = { rates: 'rates', overview: 'overview', past: 'past', products: 'products' }[ctx.sub] || 'week';
+      if (ctx.sub === 'rates') { location.hash = '#employees'; return; }   // pay rates moved to Team → Employees
+      var sub = { overview: 'overview', past: 'past', products: 'products' }[ctx.sub] || 'week';
       if (sub === 'products') { P.sub = sub; flush().then(function () { paint(false); }); return; }
       var first = !P.week;
       if (first) P.week = addDays(sunday(new Date()), -7);   // payroll is usually done for the week that just ended
