@@ -884,12 +884,14 @@
     var d = ed.draft;
     if (!d) { importBanner(main); return; }
     if (ed.canWrite && tidyCountries(d)) setTimeout(markDirty, 0);
-    if (ed.tab !== 'supper' && ed.tab >= d.tabs.length) ed.tab = 0;
+    if (ed.tab !== 'supper' && ed.tab !== 'library' && ed.tab >= d.tabs.length) ed.tab = 0;
     d.tabs.forEach(function (t, i) { var b = document.createElement('button'); b.type = 'button'; b.textContent = t.label || 'Untitled'; b.setAttribute('aria-current', i === ed.tab); b.onclick = function () { ed.tab = i; edRender(); }; side.appendChild(b); });
+    var lb = document.createElement('button'); lb.type = 'button'; lb.className = 'ed-side-sup ed-side-lib'; lb.textContent = 'Item library'; lb.setAttribute('aria-current', ed.tab === 'library'); lb.onclick = function () { ed.tab = 'library'; edRender(); }; side.appendChild(lb);
     var sb2 = document.createElement('button'); sb2.type = 'button'; sb2.className = 'ed-side-sup'; sb2.textContent = 'Supper Club'; sb2.setAttribute('aria-current', ed.tab === 'supper'); sb2.onclick = function () { ed.tab = 'supper'; edRender(); }; side.appendChild(sb2);
     main.appendChild(edSearch());
     if (!ed.canWrite) { var ro = document.createElement('p'); ro.className = 'ed-readonly'; ro.textContent = 'View only. Your role (' + (ROLE_NAMES[role] || role) + ') can see the menu but not change it.'; main.appendChild(ro); }
     if (ed.tab === 'supper') { edSupper(main); return; }
+    if (ed.tab === 'library') { edLibrary(main); return; }
     var t = d.tabs[ed.tab];
     var h = document.createElement('h2'); h.textContent = t.label || 'Untitled'; main.appendChild(h);
     if (isKitchen(t) && ed.canWrite && !t.groups.some(function (g) { return (g.items || []).some(function (it) { return it.pair; }); })) {
@@ -939,6 +941,7 @@
       if (isKitchen(t) && isCutsGroup(g)) box.appendChild(cutsPanel(t, g));
       var list = document.createElement('div');
       g.items.forEach(function (it, ii) {
+        if (it.archived) return;   // archived in the Item library: kept for history, out of the way here
         if (it.cut && it.hidden && isKitchen(t)) return;   // a cut that isn't ticked in Tonight's cuts stays out of the editor (its price is kept for next time)
         var row = document.createElement('div'); row.className = 'ed-item' + (it.hidden ? ' is-hidden' : ''); row.setAttribute('data-gi', gi); row.setAttribute('data-ii', ii);
         if (isWine(it)) {
@@ -996,6 +999,190 @@
     var al = document.createElement('div'); al.className = 'ed-allergy'; al.appendChild(field('Allergy notice (shown under every tab)', d.allergy, function (v) { d.allergy = v; })); main.appendChild(al);
   }
 
+  /* ---------- Item library: one card per menu item, with what it still needs before it's ready ----------
+     A card joins the menu item (name, price, description) with its About page on the website, its inventory item
+     (cost) and that item's link to Square. Steps: Add (from inventory, as a hidden draft) → Fill in → Check →
+     Publish → 86 or archive. Drafts and archived items are hidden on the website; archived ones also leave the editor. */
+  var LIB = { filter: 'need', tab: 'all', q: '', about: null, aboutTried: false, sq: null, open: {} };
+  function libAbout() {   // the website's index of About pages (js/wine-details.js on edencny.com)
+    if (LIB.about || LIB.aboutTried) return Promise.resolve(LIB.about);
+    LIB.aboutTried = true;
+    return new Promise(function (res) {
+      var s = document.createElement('script'); s.src = 'https://edencny.com/js/wine-details.js?t=' + Date.now();
+      s.onload = function () { LIB.about = window.EDEN_WINE_DETAILS || null; res(LIB.about); };
+      s.onerror = function () { res(null); };
+      document.head.appendChild(s);
+    });
+  }
+  function libSquare() {
+    if (LIB.sq) return Promise.resolve(LIB.sq);
+    return sb.from('sales_item_links').select('ref').eq('kind', 'inv').then(function (r) {
+      if (r.error) return null; var s = {}; (r.data || []).forEach(function (l) { if (l.ref) s[l.ref] = 1; }); LIB.sq = s; return s;
+    }, function () { return null; });
+  }
+  function wN(t) { return fold(t).replace(/[^a-z0-9 ]+/g, ' '); }
+  function aboutFor(it, sec) {   // same matching as the website: every word of an entry's "match" must appear
+    var L = LIB.about || []; if (!L.length) return -1;
+    var n = ' ' + wN([sec || '', it.name, it.desc || ''].join(' ')).replace(/\s+/g, ' ') + ' ', best = -1, bw = 0;
+    L.forEach(function (e, i) {
+      var ws = [], no = [];
+      String(e.match || '').split(/\s+/).forEach(function (w) { if (!w) return; if (w.charAt(0) === '-') no.push(wN(w.slice(1)).trim()); else wN(w).split(/\s+/).forEach(function (x) { if (x) ws.push(x); }); });
+      if (ws.length > bw && ws.every(function (w) { return n.indexOf(' ' + w + ' ') !== -1; }) && !no.some(function (w) { return w && n.indexOf(' ' + w + ' ') !== -1; })) { best = i; bw = ws.length; }
+    });
+    return best;
+  }
+  function libInv(it) { var k = fold(it.name).trim(); if (!k) return null; return (INV.items || []).filter(function (x) { return fold(x.name).trim() === k; })[0] || null; }
+  function libStatus(it) { return it.archived ? 'archived' : it.draft && it.hidden ? 'draft' : it.hidden ? '86' : 'on'; }
+  var LIB_ST = { on: 'On the menu', '86': '86’d', draft: 'Draft', archived: 'Archived' };
+  function libChecks(it, t, g) {   // [label, ok (true/false/null = can't tell), hint]
+    var kind = invKind(t), wine = isWine(it), bev = !!kind, story = kind === 'wine' || kind === 'spirits';
+    var c = [];
+    c.push(['Price', wine ? !!(it.bottle || it.glass || it.price) : !!it.price, 'Add a price']);
+    var ab = story && LIB.about ? aboutFor(it, g.title) : -1;
+    var blurb = ab >= 0 && LIB.about[ab].blurb;
+    c.push(['Description', !!(String(it.desc || '').trim() || blurb), 'Write a short description']);
+    if (story) c.push(['About page', LIB.about ? ab >= 0 : null, LIB.about ? 'No About page on the website yet (ask Claude to write one)' : 'Couldn’t check the website']);
+    if (bev) {
+      var inv = INV.missing ? undefined : libInv(it);
+      c.push(['Cost', inv === undefined ? null : !!(inv && inv.cost != null && inv.cost !== ''), inv ? 'Add a cost to its inventory item' : 'Not in the inventory (same name)']);
+      c.push(['Square', LIB.sq == null || inv === undefined ? null : !!(inv && LIB.sq[inv.id]), inv ? 'Not matched to a Square item yet (Inventory → Check wines against Square)' : 'Needs an inventory item first']);
+    }
+    return c;
+  }
+  function libReady(c) { return c.every(function (x) { return x[1] !== false; }); }
+  function libRows() {
+    var out = [], d = ed.draft;
+    d.tabs.forEach(function (t, ti) { (t.groups || []).forEach(function (g, gi) { (g.items || []).forEach(function (it, ii) {
+      if (!it.name || (it.cut && isKitchen(t))) return;
+      if (it.draft && !it.hidden) delete it.draft;   // shown from the editor: it's on the menu now
+      out.push({ it: it, t: t, g: g, ti: ti, gi: gi, ii: ii, st: libStatus(it), checks: libChecks(it, t, g) });
+    }); }); });
+    return out;
+  }
+  function libEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function edLibrary(main) {
+    main.appendChild(libEl('h2', null, 'Item library'));
+    main.appendChild(libEl('p', 'lib-lead', 'Every item on the menu, with what it still needs. A new item starts as a hidden draft, and it can go on the menu once it has everything. 86 an item to hide it for a while; archive it when it’s gone for good.'));
+    var body = libEl('div', 'lib-body'); main.appendChild(body);
+    body.appendChild(libEl('p', 'lib-loading', 'Checking the website, inventory and Square…'));
+    Promise.all([loadInv(), libAbout(), libSquare()]).then(function () { if (ed.tab === 'library' && document.body.contains(body)) libPaint(body); });
+  }
+  function libPaint(body) {
+    body.innerHTML = '';
+    var rows = libRows(), d = ed.draft;
+    var counts = { need: 0, ready: 0, draft: 0, '86': 0, archived: 0, all: 0 };
+    rows.forEach(function (r) { counts.all++; if (r.st === 'archived') counts.archived++; else if (r.st === 'draft') counts.draft++; else if (r.st === '86') counts['86']++; if (r.st === 'on' || r.st === 'draft') { if (libReady(r.checks)) counts.ready++; else counts.need++; } });
+    // the inventory's drinks that aren't on the menu: the place new items come from
+    var onAll = {}; d.tabs.forEach(function (t) { var s = onMenuSet(t); Object.keys(s).forEach(function (k) { onAll[k] = 1; }); });
+    var fresh = INV.missing ? [] : (INV.items || []).filter(function (x) { return x.name && x.active !== false && !x.archived && !onAll[fold(x.name).trim()] && ['wine', 'spirits', 'beer', 'coffee'].some(function (k) { return KIND_RE[k].test(fold(x.section)); }); });
+    counts.add = fresh.length;
+    // filters
+    var bar = libEl('div', 'lib-bar');
+    [['need', 'Needs work'], ['ready', 'Ready'], ['draft', 'Drafts'], ['86', '86’d'], ['archived', 'Archived'], ['add', 'In inventory, not on the menu'], ['all', 'All']].forEach(function (f) {
+      var b = libEl('button', 'lib-chip', f[1] + ' ' + counts[f[0]]); b.type = 'button'; b.setAttribute('aria-pressed', LIB.filter === f[0]);
+      b.onclick = function () { LIB.filter = f[0]; libPaint(body); }; bar.appendChild(b);
+    });
+    body.appendChild(bar);
+    var tools = libEl('div', 'lib-tools');
+    var sel = libEl('select', 'lib-sel'); sel.setAttribute('aria-label', 'Menu tab');
+    sel.appendChild(new Option('All tabs', 'all')); d.tabs.forEach(function (t, i) { sel.appendChild(new Option(t.label || 'Untitled', String(i))); }); sel.value = LIB.tab;
+    sel.onchange = function () { LIB.tab = sel.value; libPaint(body); };
+    var q = libEl('input', 'lib-q'); q.type = 'search'; q.placeholder = 'Search names'; q.value = LIB.q; q.setAttribute('aria-label', 'Search the library');
+    q.oninput = function () { LIB.q = q.value; clearTimeout(q._t); q._t = setTimeout(function () { var at = q.selectionStart; libPaint(body); var nq = body.querySelector('.lib-q'); if (nq) { nq.focus(); nq.setSelectionRange(at, at); } }, 200); };
+    tools.appendChild(sel); tools.appendChild(q); body.appendChild(tools);
+    var words = edNorm(LIB.q).split(/\s+/).filter(Boolean);
+    var hit = function (name) { var n = edNorm(name); return words.every(function (w) { return n.indexOf(w) !== -1; }); };
+    var list = libEl('div', 'lib-list'); body.appendChild(list);
+    if (LIB.filter === 'add') {
+      var f2 = fresh.filter(function (x) { return hit(x.name); });
+      if (INV.missing) list.appendChild(libEl('p', 'lib-empty', 'The inventory couldn’t be read, so this list is empty.'));
+      else if (!f2.length) list.appendChild(libEl('p', 'lib-empty', 'Every drink in the inventory is on the menu.'));
+      f2.slice(0, 200).forEach(function (x) { list.appendChild(libFresh(x, body)); });
+      return;
+    }
+    var shown = rows.filter(function (r) {
+      if (LIB.tab !== 'all' && String(r.ti) !== LIB.tab) return false;
+      if (!hit(r.it.name)) return false;
+      var ok = libReady(r.checks);
+      if (LIB.filter === 'need') return (r.st === 'on' || r.st === 'draft') && !ok;
+      if (LIB.filter === 'ready') return (r.st === 'on' || r.st === 'draft') && ok;
+      if (LIB.filter === 'all') return true;
+      return r.st === LIB.filter;
+    });
+    if (!shown.length) list.appendChild(libEl('p', 'lib-empty', LIB.filter === 'need' ? 'Nothing needs work here.' : 'Nothing here.'));
+    var MAX = 120;
+    shown.slice(0, MAX).forEach(function (r) { list.appendChild(libCard(r, body)); });
+    if (shown.length > MAX) list.appendChild(libEl('p', 'lib-empty', 'Showing ' + MAX + ' of ' + shown.length + '. Pick a tab or search to narrow it down.'));
+  }
+  function libCard(r, body) {
+    var it = r.it, card = libEl('article', 'lib-card st-' + r.st), key = r.ti + ':' + r.gi + ':' + it.name;
+    var head = libEl('div', 'lib-head');
+    var nm = libEl('h3', 'lib-name', it.name); head.appendChild(nm);
+    head.appendChild(libEl('span', 'lib-st', LIB_ST[r.st]));
+    card.appendChild(head);
+    var price = isWine(it) ? [it.glass ? '$' + it.glass + ' glass' : '', it.bottle ? '$' + it.bottle + ' bottle' : ''].filter(Boolean).join(' · ') : (it.price ? '$' + it.price : '');
+    card.appendChild(libEl('p', 'lib-where', [r.t.label, r.g.title, price].filter(Boolean).join(' · ')));
+    var cl = libEl('ul', 'lib-checks');
+    r.checks.forEach(function (c) { var li = libEl('li', c[1] === true ? 'ok' : c[1] === false ? 'no' : 'na', (c[1] === true ? '✓ ' : c[1] === false ? '✕ ' : '? ') + c[0]); if (c[1] !== true) li.title = c[2]; cl.appendChild(li); });
+    card.appendChild(cl);
+    var miss = r.checks.filter(function (c) { return c[1] === false; });
+    if (miss.length) card.appendChild(libEl('p', 'lib-miss', miss.map(function (c) { return c[2]; }).join('. ') + '.'));
+    // quick fill-in: description, price and (for wine) dryness
+    if (LIB.open[key]) {
+      var fx = libEl('div', 'lib-fill');
+      fx.appendChild(area('Description', it.desc, function (v) { it.desc = v; }));
+      if (isWine(it)) {
+        fx.appendChild(field('Glass price', it.glass, function (v) { it.glass = v; }));
+        fx.appendChild(field('Bottle price', it.bottle, function (v) { it.bottle = v; it.price = v; }));
+        var dl = libEl('label', 'ed-field'); dl.appendChild(libEl('span', null, 'Dryness (shown on the website)'));
+        var ds = libEl('select', 'lib-sel'); ['', 'Zero dosage', 'Extra brut', 'Brut', 'Dry', 'Off-dry', 'Semi-dry', 'Sweet'].forEach(function (v) { ds.appendChild(new Option(v || (/sparkling/i.test(r.g.title) ? 'From the name' : 'Not shown'), v)); });
+        ds.value = it.dry || ''; ds.disabled = !ed.canWrite; ds.onchange = function () { if (ds.value) it.dry = ds.value; else delete it.dry; markDirty(); };
+        dl.appendChild(ds); fx.appendChild(dl);
+      } else fx.appendChild(field('Price', it.price, function (v) { it.price = v; }));
+      card.appendChild(fx);
+    }
+    var acts = libEl('div', 'lib-acts');
+    acts.appendChild(btn(LIB.open[key] ? 'Done' : 'Fill in', 'Fill in ' + it.name, function () { if (LIB.open[key]) delete LIB.open[key]; else LIB.open[key] = 1; libPaint(body); }));
+    acts.appendChild(btn('Open in the editor', 'Open ' + it.name + ' in the menu editor', function () { edJump({ ti: r.ti, gi: r.gi, ii: r.ii }); }));
+    var ready = libReady(r.checks);
+    if (r.st === 'draft') {
+      var pub = btn('Put on the menu', 'Put ' + it.name + ' on the menu', function () { delete it.draft; delete it.hidden; markDirty(); libPaint(body); });
+      if (!ready) { pub.disabled = true; pub.title = 'Fill in what’s missing first'; }
+      acts.appendChild(pub);
+    } else if (r.st === 'on') {
+      acts.appendChild(btn('86 it', '86 ' + it.name + ' (hide it on the website)', function () { it.hidden = true; markDirty(); libPaint(body); }));
+    } else if (r.st === '86') {
+      acts.appendChild(btn('Back on the menu', 'Put ' + it.name + ' back on the menu', function () { delete it.hidden; markDirty(); libPaint(body); }));
+    }
+    if (r.st === 'archived') acts.appendChild(btn('Restore as a draft', 'Restore ' + it.name, function () { delete it.archived; it.hidden = true; it.draft = true; markDirty(); libPaint(body); }));
+    else acts.appendChild(btn('Archive', 'Archive ' + it.name + ' (gone for good, kept for history)', function () { it.archived = true; it.hidden = true; delete it.draft; markDirty(); libPaint(body); }));
+    card.appendChild(acts);
+    return card;
+  }
+  function libFresh(x, body) {   // a drink in the inventory that isn't on the menu: add it as a hidden draft
+    var d = ed.draft, card = libEl('article', 'lib-card st-add');
+    var kind = ['wine', 'spirits', 'beer', 'coffee'].filter(function (k) { return KIND_RE[k].test(fold(x.section)); })[0];
+    var ti = -1; d.tabs.forEach(function (t, i) { if (ti < 0 && invKind(t) === kind) ti = i; });
+    var t = d.tabs[ti], g = t ? ((t.groups || []).filter(function (gg) { return groupFit(x, gg); })[0] || null) : null;
+    var head = libEl('div', 'lib-head'); head.appendChild(libEl('h3', 'lib-name', x.name)); head.appendChild(libEl('span', 'lib-st', 'Not on the menu')); card.appendChild(head);
+    card.appendChild(libEl('p', 'lib-where', ['Inventory: ' + (x.section || 'no section'), x.vendor, x.cost != null && x.cost !== '' ? 'cost $' + x.cost : 'no cost'].filter(Boolean).join(' · ')));
+    var acts = libEl('div', 'lib-acts');
+    if (!t) acts.appendChild(libEl('span', 'lib-miss', 'No menu tab for this kind of drink.'));
+    else {
+      var gs = libEl('select', 'lib-sel'); gs.setAttribute('aria-label', 'Menu section');
+      (t.groups || []).forEach(function (gg, i) { gs.appendChild(new Option(t.label + ' · ' + (gg.title || 'Untitled'), String(i))); });
+      if (g) gs.value = String(t.groups.indexOf(g)); gs.disabled = !ed.canWrite;
+      acts.appendChild(gs);
+      acts.appendChild(btn('Add as a draft', 'Add ' + x.name + ' to the menu as a hidden draft', function () {
+        var gg = t.groups[+gs.value]; if (!gg) return;
+        var it = newMenuItem(t, x); it.hidden = true; it.draft = true;
+        gg.items.push(it); markDirty(); LIB.filter = 'draft'; libPaint(body); say2('Added as a hidden draft. Fill in what it needs, then put it on the menu.');
+      }));
+    }
+    card.appendChild(acts);
+    return card;
+  }
+  function say2(msg) { status(msg, 'ok'); }
   function edSupper(main) {
     var d = ed.draft;
     if (!d.supper) d.supper = { eyebrow: 'Eden Supper Club', title: '', date: '', intro: '', menuHeading: '', tier1: 'Pairing I', tier2: 'Pairing II', courses: [], resText: '', notes: [], ctaLabel: '', ctaUrl: '' };
