@@ -1079,7 +1079,7 @@
       it.name = v; markDirty(); if (LIB.open[oldKey]) { delete LIB.open[oldKey]; LIB.open[r.ti + ':' + r.gi + ':' + v] = 1; }
       libPaint(body);
     })));
-    if (!kind) L.appendChild(libEl('p', 'iv-hint lib-note', 'Kitchen dishes and cocktails are costed with recipes, so they have no inventory item.'));
+    if (!kind) L.appendChild(libRecipeBox(r));
     else if (INV.missing) L.appendChild(libEl('p', 'iv-hint lib-note', 'The inventory couldn’t be read.'));
     else if (inv) {
       L.appendChild(libLine('Inventory name', libInput(inv.name, function (v, el) { v = String(v || '').trim(); if (!v) { el.value = inv.name; return; } invSave(inv, { name: v }, 'Renamed it in the inventory.'); })));
@@ -1163,6 +1163,20 @@
     wrap.appendChild(low);
     return wrap;
   }
+  function libRecipeBox(r) {   // the recipes that make up this plate (or its cocktail build), with their costs
+    var rec = libRecipe(r.it, r.t), box = libEl('div', 'lib-recs'), MC = window.EdenMenuCost;
+    box.appendChild(libEl('span', 'lib-k', isKitchen(r.t) ? 'Recipes' : 'Cocktail build'));
+    if (rec === undefined) box.appendChild(libEl('p', 'iv-hint', 'Couldn’t read the recipes.'));
+    else if (!rec) box.appendChild(libEl('p', 'lib-miss', isKitchen(r.t) ? 'No recipe is linked to this dish yet. On Recipes, open a recipe and link it to this menu item with how much goes on one plate.' : 'No cocktail build yet. Add one on Recipes → Cocktail builds.'));
+    else {
+      var dl = libEl('dl', 'lib-facts');
+      (rec.parts || []).forEach(function (x) { dl.appendChild(libEl('dt', null, x.label + (x.amt ? ' · ' + x.amt : ''))); dl.appendChild(libEl('dd', null, x.cost != null ? MC.money(x.cost) : 'not priced')); });
+      box.appendChild(dl);
+      if (rec.issues && rec.issues.length) { var ul = libEl('ul', 'lib-todo'); rec.issues.forEach(function (x) { ul.appendChild(libEl('li', null, x)); }); box.appendChild(ul); }
+    }
+    var a = document.createElement('a'); a.className = 'ed-btn small lib-invlink'; a.href = '#recipes'; a.textContent = 'Open Recipes'; box.appendChild(a);
+    return box;
+  }
   function libInvLink(r, body, kind) {   // no inventory item yet: link one, or add it
     var it = r.it, t = r.t, box = libEl('div', 'lib-link');
     box.appendChild(libEl('p', 'lib-miss', 'No inventory item is linked, so it has no cost, section, vendor or Square match yet.'));
@@ -1184,15 +1198,17 @@
     var box = libEl('div', 'lib-ed-price');
     box.appendChild(libEl('h4', 'lib-invh', 'Pricing'));
     var g = libEl('div', 'lib-ed-pgrid'), A = libEl('div', 'lib-ed-col'), B = libEl('div', 'lib-ed-col lib-ed-mid'), Cc = libEl('div', 'lib-ed-col');
+    var rec = !kind ? libRecipe(it, r.t) : null, MC = window.EdenMenuCost;
     var po = inv ? libPerOz(inv, kind) : [null, kind ? 'Link an inventory item to see costs' : 'Costed with recipes'];
-    var one = inv && C ? C.oneCost(inv) : null;
+    var one = inv && C ? C.oneCost(inv) : (rec && rec.cost != null ? rec.cost : null);
     // left: the cost, and what each serving on the menu costs
     if (inv) A.appendChild(libLine('Cost per ' + (inv.unit || 'unit'), libInput(inv.cost, function (v, el) {
       var n = String(v).replace(/[$,\s]/g, ''); var c = n === '' ? null : +n;
       if (n !== '' && (isNaN(c) || c < 0)) { el.value = inv.cost == null ? '' : inv.cost; status('Type the cost as a number, like 14.50.', 'err'); return; }
       invSave(inv, { cost: c }, 'Saved the cost for ' + inv.name + '.').then(function (ok) { if (ok) libPaint(body); });
     }, { num: true, ph: '$' })));
-    else A.appendChild(libEl('p', 'iv-hint', kind ? 'No inventory item, so no cost yet.' : 'Kitchen and cocktail costs come from recipes.'));
+    else if (!kind) { A.appendChild(libLine(isKitchen(r.t) ? 'Cost per plate' : 'Cost per drink', libEl('span', 'lib-val', rec && rec.cost != null ? MC.money(rec.cost) : '—'))); A.appendChild(libEl('p', 'iv-hint', rec ? 'Added up from its recipes' + (rec.issues && rec.issues.length ? ', with some ingredients not priced yet' : '') + '.' : 'Link a recipe to see the cost.')); }
+    else A.appendChild(libEl('p', 'iv-hint', 'No inventory item, so no cost yet.'));
     var serv = libEl('dl', 'lib-facts lib-serv');
     function paintServ() {
       serv.innerHTML = '';
@@ -1204,8 +1220,14 @@
     }
     paintServ(); A.appendChild(serv);
     // middle: cost per oz
-    B.appendChild(libEl('b', 'lib-peroz-b', po[0] != null ? '$' + po[0].toFixed(2) + ' per oz' : 'Cost per oz: —'));
-    B.appendChild(libEl('span', 'iv-hint', po[1]));
+    if (!kind) {   // food cost % against the target on Menu costs
+      var pp = parseFloat(String(it.price || '').replace(/[^0-9.]/g, '')), fc = rec && rec.cost != null && pp > 0 ? rec.cost / pp : null, tgt = MC && MC.TARGET ? MC.TARGET[isKitchen(r.t) ? 'food' : 'bar'] : null;
+      B.appendChild(libEl('b', 'lib-peroz-b', fc != null ? (Math.round(fc * 1000) / 10) + '% ' + (isKitchen(r.t) ? 'food cost' : 'cost') : (isKitchen(r.t) ? 'Food cost: —' : 'Cost: —')));
+      B.appendChild(libEl('span', 'iv-hint', tgt ? 'Target ' + Math.round(tgt * 100) + '% (Menu costs)' : ''));
+    } else {
+      B.appendChild(libEl('b', 'lib-peroz-b', po[0] != null ? '$' + po[0].toFixed(2) + ' per oz' : 'Cost per oz: —'));
+      B.appendChild(libEl('span', 'iv-hint', po[1]));
+    }
     // right: the menu prices, and the COGS calculator for one serving
     var opts;
     if (isWine(it)) { var bo = (inv && C ? C.bottleMl(inv) : 750) / 29.5735; opts = [['Glass', 'glass', S.glass_oz], ['Bottle', 'bottle', bo]]; }
@@ -1227,7 +1249,7 @@
       var cost = byUnit ? one : (po[0] != null && z > 0 ? po[0] * z : null);
       var row = function (k, v, cls) { var d = libEl('div', 'lib-o' + (cls ? ' ' + cls : '')); d.appendChild(libEl('span', null, k)); d.appendChild(libEl('b', null, v)); out.appendChild(d); };
       if (cost == null) { row('COGS', inv ? 'Add a cost' : '—'); return; }
-      row(byUnit ? 'Cost of one' : 'Cost of ' + (Math.round(z * 10) / 10) + ' oz', '$' + cost.toFixed(2));
+      row(byUnit ? (!kind ? (isKitchen(r.t) ? 'Cost of the plate' : 'Cost of the drink') : 'Cost of one') : 'Cost of ' + (Math.round(z * 10) / 10) + ' oz', '$' + cost.toFixed(2));
       if (p > 0) {
         var pct = cost / p;
         row('COGS', (Math.round(pct * 1000) / 10) + '%', pct > 0.35 ? 'hi' : 'ok');
@@ -1384,6 +1406,14 @@
   }
   function libStatus(it) { return it.archived ? 'archived' : it.draft && it.hidden ? 'draft' : it.hidden ? '86' : 'on'; }
   var LIB_ST = { on: 'On the menu', '86': '86’d', draft: 'Draft', archived: 'Archived' };
+  /* food (and cocktails with a build) is costed through Recipes: js/menu-costs.js works out each plate's cost */
+  function libRecipesLoad() { var MC = window.EdenMenuCost; if (!MC) return Promise.resolve(null); return MC.load(sb).then(function () { LIB.mcOk = true; }, function () { LIB.mcOk = false; }); }
+  function libRecipe(it, t) {   // undefined: can't tell; null: no recipe; else { cost, parts, issues, from }
+    var MC = window.EdenMenuCost; if (!MC || !LIB.mcOk) return undefined;
+    if (!LIB.mcRows || LIB.mcStamp !== ed.draft) { LIB.mcRows = {}; MC.rows(ed.draft).forEach(function (x) { if (!LIB.mcRows[x.key]) LIB.mcRows[x.key] = x; }); LIB.mcStamp = ed.draft; }
+    var hit = LIB.mcRows[MC.key({ tab: t.id, name: it.name, desc: it.desc || '' })];
+    return hit && (hit.from === 'recipe' || hit.from === 'build') ? hit : null;
+  }
   function libKind(t, g) {
     var k = invKind(t); if (k) return k;
     if (t && !isKitchen(t) && g && /aperiti|vermouth|amar|digestiv|liqueur|bitter/i.test(g.title || '')) return 'spirits';
@@ -1397,6 +1427,10 @@
     var blurb = ab >= 0 && LIB.about[ab].blurb;
     c.push(['Description', !!(String(it.desc || '').trim() || blurb), 'Write a short description']);
     if (story) c.push(['About page', LIB.about ? (ab >= 0 || !!aboutDocFor(it, null)) : (aboutDocFor(it, null) ? true : null), LIB.about ? 'No About page on the website yet (ask Claude to write one)' : 'Couldn’t check the website']);
+    if (!bev) {   // a dish or cocktail: its cost comes from its recipes
+      var rec = libRecipe(it, t);
+      c.push(['Cost', rec === undefined ? null : !!(rec && rec.cost != null), rec === undefined ? 'Couldn’t read the recipes' : rec ? (rec.issues && rec.issues.length ? rec.issues.join('; ') : 'Its recipes aren’t priced yet') : isKitchen(t) ? 'No recipe is linked to this dish yet (Recipes → link a recipe to this menu item)' : 'No cocktail build for this yet (Recipes → Cocktail builds)']);
+    }
     if (bev) {
       var inv = INV.missing ? undefined : libInv(it, t);
       c.push(['Cost', inv === undefined ? null : !!(inv && inv.cost != null && inv.cost !== ''), inv ? 'Add a cost to its inventory item' : 'Not in the inventory (same name)']);
@@ -1406,7 +1440,7 @@
   }
   function libReady(c) { return c.every(function (x) { return x[1] !== false; }); }
   function libRows() {
-    var out = [], d = ed.draft;
+    var out = [], d = ed.draft; LIB.mcRows = null;
     d.tabs.forEach(function (t, ti) { (t.groups || []).forEach(function (g, gi) { (g.items || []).forEach(function (it, ii) {
       if (!it.name || (it.cut && isKitchen(t))) return;
       if (it.draft && !it.hidden) delete it.draft;   // shown from the editor: it's on the menu now
@@ -1420,7 +1454,7 @@
     main.appendChild(libEl('p', 'lib-lead', 'Everything on the menu, and what each item still needs. ✕ marks what’s missing; hover it to see what to do.'));
     var body = libEl('div', 'lib-body iv-wrap'); main.appendChild(body);
     body.appendChild(libEl('p', 'lib-loading', 'Checking the website, inventory and Square…'));
-    Promise.all([loadInv(), libAbout(), libSquare()]).then(function () { if (ed.tab === 'library' && document.body.contains(body)) libPaint(body); });
+    Promise.all([loadInv(), libAbout(), libSquare(), libRecipesLoad()]).then(function () { if (ed.tab === 'library' && document.body.contains(body)) libPaint(body); });
   }
   function libPaint(body) {
     body.innerHTML = '';
