@@ -139,7 +139,7 @@
   var VIEWS = { soon: 'viewSoon', home: 'viewHome', menu: 'viewMenu', schedule: 'viewSchedule', prep: 'viewPrep', inventory: 'viewInventory', todo: 'viewTodo', recipes: 'viewRecipes', menucosts: 'viewMenuCosts', calendar: 'viewCalendar', analytics: 'viewAnalytics', catering: 'viewCatering', payroll: 'viewPayroll', preshift: 'viewPreshift', resources: 'viewResources', orders: 'viewOrders', checklists: 'viewChecklists', eod: 'viewEod', email: 'viewEmail', promo: 'viewPromo', employees: 'viewEmployees', partners: 'viewPartners', temps: 'viewTemps', reviews: 'viewReviews' };
   // where each page sits in the menu (shown at the top of the page) and its browser-tab title
   var PAGES = { soon: ['', ''], home: ['', 'Today'], menu: ['Service', 'Menu'], prep: ['Service', 'Prep List'], recipes: ['Service', 'Recipes'], menucosts: ['Service', 'Menu costs'],
-    orders: ['Service', 'Ordering'], inventory: ['Service', 'Inventory'], preshift: ['Service', 'Pre-Shift'], checklists: ['Service', 'Checklists'], todo: ['Service', 'To-Do List'],
+    orders: ['Service', 'Ordering'], inventory: ['Office', 'Inventory'], preshift: ['Service', 'Pre-Shift'], checklists: ['Service', 'Checklists'], todo: ['Service', 'To-Do List'],
     eod: ['Service', 'End of day report'], temps: ['Service', 'Temperatures'], resources: ['Service', 'Resources'],
     calendar: ['Calendar', 'Calendar'], catering: ['Catering & events', 'Events & BEOs'],
     payroll: ['Team', 'Payroll'], employees: ['Team', 'Employees'], reviews: ['Team', 'Employee Reviews'], schedule: ['Team', 'Edit the schedule'],
